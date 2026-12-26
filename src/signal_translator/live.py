@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import analysis, audio, engines, scoring
+from . import analysis, audio, calm, engines, scoring
 
 FRAME = 512  # Samples at 16 kHz: 32 ms, the size the pause detector needs.
 FRAME_SECONDS = FRAME / engines.STT_RATE
@@ -187,7 +187,7 @@ class Live:
 
     def work(self) -> None:
         transcribe = engines.load_stt("gigaam")
-        speak = engines.load_tts("qwen-tts")
+        speak = calm.calm(engines.load_tts("qwen-tts"), self.args.expression)
         self.server.wait()
         translator = engines.Translator("hy-mt3", self.server.url)
         # The first run of each model is slow, so do it before the call needs it.
@@ -319,7 +319,13 @@ def add_command(commands) -> None:
     parser = commands.add_parser("live", help=live.__doc__)
     parser.set_defaults(run=live)
     parser.add_argument("--pause", type=float, default=0.7, help="seconds of silence to wait for")
-    parser.add_argument("--voice", default="serena", help="used for both languages")
+    parser.add_argument(
+        "--voice", default="serena", choices=sorted(calm.PITCH), help="used for both languages"
+    )
+    parser.add_argument(
+        "--expression", type=calm.share, default=0.5,
+        help="share of the voice's rise and fall to keep, from 0 to 1 (0.5 is calm, 0.3 is flat)",
+    )
     parser.add_argument("--model-file", default=MODEL_FILE)
     parser.add_argument(
         "--show-text", action="store_true", help="show the conversation on screen; nothing is saved"

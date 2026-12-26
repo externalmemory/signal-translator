@@ -12,6 +12,7 @@ models from `benchmark download`. Wait for `Ready`, then answer the call. Ctrl-C
 | `--show-text` | Show the conversation on screen. It is never saved |
 | `--pause 1.0` | Wait longer before translating, if it cuts people off |
 | `--voice` | `serena` for both languages, unless changed to `aiden`, `ryan` or others |
+| `--expression` | Share of the voice's rise and fall to keep: `0.5` (calm) by default, `0.3` is flat, `1` is the original |
 
 ## How it protects the conversation
 
@@ -45,6 +46,15 @@ A second program played clips into Signal's speaker device and recorded Signal's
 - The owner chose one voice for both languages. Voices also drift in pitch between sentences. A
   temperature of 0.7 cut that from 10% to 7% for Serena. At 0.5 word errors rose, and at 0.2 the
   voice ran on without stopping, so its length is now limited.
+- The owner then found every voice too expressive, and chose Serena at half expression ("calm").
+  Asking the model for a flat tone made no reliable difference, so `calm.py` halves the pitch
+  movement afterwards with the WORLD vocoder (`pyworld`, MIT licence). It works on short stretches,
+  because waiting for the whole sentence would add up to 2.7 s.
+  - Over ten sentences: pitch movement 6.2 to 3.1 semitones, drift between sentences 9% to 2%,
+    word errors unchanged at 1.9%.
+  - The first sound is ready 0.2 s later on average. In a simulated call, replies that did not have
+    to wait for an earlier one began 1.6 to 2.2 s after the speaker stopped, with no glitches.
+  - Questions keep about half to two thirds of their rise. Not yet heard in a real call.
 
 ## Known limits
 
