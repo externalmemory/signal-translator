@@ -1,0 +1,21 @@
+[project]
+name = "signal-translator"
+version = "0.1.0"
+description = "Local English-Russian interpreter for Signal calls"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { file = "LICENSE" }
+dependencies = ["numpy>=1.26", "sounddevice>=0.4.6"]
+
+[project.scripts]
+signal-translator = "signal_translator.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

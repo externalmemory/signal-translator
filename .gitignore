@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+# Call audio must never be committed
+recordings/
+clips/
+*.wav
