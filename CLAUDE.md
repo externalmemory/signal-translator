@@ -9,4 +9,4 @@ Read `docs/plan.md` for the design and `docs/setup.md` for the Mac steps.
 - Signal's speaker is BlackHole 16ch and its microphone is BlackHole 2ch. Never merge them.
 - Never commit call audio or transcripts, and never write them to logs. Recording is only
   ever an explicit command.
-- `uv run pytest` needs no audio hardware. `selftest` needs the Mac, with no call running.
+- `uv run pytest` needs no audio hardware or models. `selftest` needs the Mac, with no call running.

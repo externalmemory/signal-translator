@@ -1,4 +1,4 @@
-"""Phase 1 tools: prove the audio path to and from Signal before adding any AI."""
+"""Tools to test the audio path to and from Signal, and to benchmark models offline."""
 
 import argparse
 import platform
@@ -8,7 +8,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import analysis, audio
+from . import analysis, audio, benchmark
 
 CLIPS = {
     "en": ("Samantha", "Good afternoon. This is the interpreter test. The meeting is on "
@@ -145,9 +145,10 @@ def main() -> None:
             sub.add_argument("--seconds", type=float, default=30)
         if function in (play, loopcheck):
             sub.add_argument("clip", type=Path)
+    benchmark.add_commands(commands)
     args = parser.parse_args()
     try:
         ok = args.run(args)
-    except (audio.AudioError, audio.sd.PortAudioError, OSError) as error:
+    except (audio.AudioError, audio.sd.PortAudioError, OSError, RuntimeError, ValueError) as error:
         ok = report(False, str(error))
     sys.exit(0 if ok else 1)

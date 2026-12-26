@@ -1,7 +1,7 @@
 # Phase 2 plan: offline benchmark
 
-**Status: agreed 2026-12-26, not started.** Models, sizes and licences were checked the same
-day. No candidate has been run, so all quality figures here are the makers' own claims.
+**Status: agreed 2026-12-26, tools built.** Models, sizes and licences were checked the same
+day. Quality figures here are the makers' own claims.
 
 **Goal:** choose one speech-to-text, one translation and one speech model per language.
 **Pass:** you judge the translations usable, and speech starts within 3 s of the end of speech.
@@ -53,7 +53,7 @@ transcript to score against.
 | 5 | Names, dates, times, amounts, phone numbers |
 | 4 | Long sentences, with clauses that change the word order |
 | 3 | Hesitations, restarts, fillers |
-| 3 | Terms from your real calls |
+| 3 | Specialist terms; replace these with terms from your real calls |
 
 - Read by at least one native speaker per language, through a real Signal call, using `record`.
 - Add 5 minutes of unscripted conversation per language, to test pause detection.
@@ -71,6 +71,27 @@ transcript to score against.
 5. **Judging.** You, or a Russian speaker, score shuffled results without seeing model names.
 6. **Whole chain.** Load the winners together, time every clip, then repeat with Wi-Fi off.
 7. **Record** the results and choices in `docs/phase2-results.md`. Scores only, no transcripts.
+
+## Commands
+
+Run from the repository folder. Scripts are in `benchmark/clips.json`. Audio goes to
+`clips/benchmark/` and output to `results/`; git ignores both.
+
+    uv sync --group benchmark
+    uv run --group benchmark signal-translator benchmark download
+
+| Step | Command, after `uv run --group benchmark signal-translator benchmark` |
+|---|---|
+| Stand-in clips, no call needed | `synth`, then `stt --source synthetic` |
+| Record the scripts, in a call | `capture ru`, `capture en` |
+| Speech-to-text | `stt` |
+| Translate the exact scripts | `translate MODEL`, with a name from `lms ls` |
+| Translate transcripts | `translate MODEL --transcripts stt-call-gigaam` |
+| Voices | `speak` |
+| Blind scoring | `judge translations`, `judge speech` |
+
+Stand-in clips are clean, computer-made speech. They show that the tools work, not how well a
+model copes with a real call.
 
 ## Pass bars (proposed)
 
@@ -90,6 +111,9 @@ so 2.7 s in total. These are targets, not measurements.
 
 - The GigaAM v4 Mac port is a small community project. Pin its version and read its code first.
   ONNX versions of GigaAM v4 are the fallback.
+- Qwen3-TTS misreads Russian numbers written as digits: "145 000" was spoken as other numbers.
+  Spelled out in words, all 12 trials were right. The pipeline must spell numbers out before
+  speaking them.
 - Hy-MT3 has not been run here. LM Studio's llama.cpp engine (2.90.0) recognises both the 7B
   and 30B types.
 - LM Studio can log prompts, keep API history and serve other devices on the network. Before any
