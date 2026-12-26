@@ -54,13 +54,20 @@ def selftest(_args) -> bool:
     pairs = [(audio.TRANSLATOR_MIC, audio.CALL_AUDIO), (audio.CALL_AUDIO, audio.TRANSLATOR_MIC)]
     ok = True
     for target, other in pairs:
-        with audio.Recorder(target) as heard, audio.Recorder(other) as leak:
+        # The target's recorder must open last. On macOS, if another recorder opens after it,
+        # it stops as soon as playback to the same device starts.
+        with audio.Recorder(other) as leak, audio.Recorder(target) as heard:
             time.sleep(0.3)
             underruns = audio.play(target, tone)
             time.sleep(0.5)
+        for name, recorder in ((target, heard), (other, leak)):
+            seconds = len(recorder.audio) / audio.RATE
+            if len(recorder.audio) < 0.9 * len(tone):
+                ok = report(False, f"{name}: recorder stopped early, after {seconds:.1f} s")
         score, _ = analysis.best_match(tone, heard.audio)
         ok &= report(score > 0.98, f"{target}: intact copy (match {score:.3f}, needs 0.98)")
-        if analysis.measure(heard.audio, audio.RATE).silent:
+        complete = len(heard.audio) >= 0.9 * len(tone)
+        if complete and analysis.measure(heard.audio, audio.RATE).silent:
             print("      Pure silence usually means your terminal lacks microphone permission.")
         ok &= report(
             underruns + heard.glitches == 0,

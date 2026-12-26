@@ -20,6 +20,7 @@ class FakeAudio(types.ModuleType):
         self.inputs = []
         self.leaks = {}
         self.drop_block = None
+        self.stopped = set()
         self.blocks = 0
         fake = self
 
@@ -41,6 +42,8 @@ class FakeAudio(types.ModuleType):
 
             def __init__(self, device, samplerate, channels):
                 self.device = device
+                # macOS stops a recorder on this device if another one was opened after it.
+                fake.stopped |= {s for s in fake.inputs[:-1] if s.device == device}
 
             def __enter__(self):
                 return self
@@ -53,6 +56,8 @@ class FakeAudio(types.ModuleType):
                 if fake.blocks == fake.drop_block:
                     return False
                 for stream in fake.inputs:
+                    if stream in fake.stopped:
+                        continue
                     linked = stream.device == self.device or fake.leaks.get(self.device) == stream.device
                     stream.callback(data if linked else np.zeros_like(data), len(data), None, None)
                 return False
@@ -98,6 +103,21 @@ def test_selftest_catches_a_leak_between_devices(world):
 def test_selftest_catches_a_dropped_block(world):
     world[0].drop_block = 100
     assert not world[2].selftest(None)
+
+
+def test_selftest_reports_a_recorder_that_stops_early(world, monkeypatch, capsys):
+    fake, _, cli = world
+    start = fake.InputStream.start
+
+    def start_then_stop(stream):
+        start(stream)
+        fake.stopped.add(stream)
+
+    monkeypatch.setattr(fake.InputStream, "start", start_then_stop)
+    assert not cli.selftest(None)
+    output = capsys.readouterr().out
+    assert "recorder stopped early" in output
+    assert "microphone permission" not in output
 
 
 def test_loopcheck(world, tmp_path):
