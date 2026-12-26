@@ -39,6 +39,7 @@ A second program played clips into Signal's speaker device and recorded Signal's
 | 1 | 3 Russian | 1.1 to 1.3 s |
 | 2 | 5 Russian | 1.1 to 1.2 s |
 | 3 | 3 English, 3 Russian | 1.1 to 1.9 s |
+| 4, calm voice | 1 English, 2 Russian | 1.5 to 2.0 s |
 
 - The owner reported that translation works in both directions. No glitches or failed sentences.
 - One more call reached the translator as silence, because the caller used the wrong headset. Sound
@@ -54,7 +55,7 @@ A second program played clips into Signal's speaker device and recorded Signal's
     word errors unchanged at 1.9%.
   - The first sound is ready 0.2 s later on average. In a simulated call, replies that did not have
     to wait for an earlier one began 1.6 to 2.2 s after the speaker stopped, with no glitches.
-  - Questions keep about half to two thirds of their rise. Not yet heard in a real call.
+  - Questions keep about half to two thirds of their rise.
 
 ## Known limits
 
