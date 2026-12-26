@@ -216,10 +216,21 @@ def judge(args) -> bool:
         raise ValueError(f"there are no {args.what} to judge yet")
     scores_path = RESULTS / f"judged-{args.what}.json"
     scores = json.loads(scores_path.read_text()) if scores_path.exists() else {}
-    random.shuffle(items)
-    items = [i for i in items if f"{i[0]}/{i[1]}" not in scores]
-    for number, (model, clip_id, item) in enumerate(items, 1):
-        print(f"\n[{number} of {len(items)}] {clips[clip_id]['text']}")
+    groups = defaultdict(list)  # Identical translations are judged once, for every model.
+    for model, clip_id, item in items:
+        text = item["text"] if args.what == "translations" else model
+        groups[clip_id, text].append((f"{model}/{clip_id}", item))
+    pending = []
+    for (clip_id, _), group in groups.items():
+        keys = [key for key, _ in group]
+        known = next((scores[key] for key in keys if key in scores), None)
+        if known:
+            scores.update(dict.fromkeys(keys, known))
+        else:
+            pending.append((keys, clip_id, group[0][1]))
+    random.shuffle(pending)
+    for number, (keys, clip_id, item) in enumerate(pending, 1):
+        print(f"\n[{number} of {len(pending)}] {clips[clip_id]['text']}")
         if args.what == "translations":
             print(f"  -> {item['text']}")
         answer = "a"
@@ -231,7 +242,7 @@ def judge(args) -> bool:
                 break
         if answer == "q":
             break
-        scores[f"{model}/{clip_id}"] = answer
+        scores.update(dict.fromkeys(keys, answer))
         RESULTS.mkdir(exist_ok=True)
         scores_path.write_text(json.dumps(scores, indent=1))
     totals = defaultdict(lambda: defaultdict(int))

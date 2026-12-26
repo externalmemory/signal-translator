@@ -19,14 +19,14 @@ day. Quality figures here are the makers' own claims.
 
 ## Candidates
 
-Round 1, about 17 GB in total:
+Round 1, about 28 GB in total:
 
 | Stage | Model | Download | Licence |
 |---|---|---|---|
 | Speech-to-text | GigaAM v4 (MLX) | 0.5 GB | MIT |
 | Speech-to-text | Parakeet v3 (MLX) | 2.5 GB | CC BY 4.0, credit required |
 | Speech-to-text | Qwen3-ASR 1.7B 8-bit (MLX) | 2.5 GB | Apache 2.0 |
-| Translation | Hy-MT3 7B Q8 (LM Studio) | 8.7 GB | Apache 2.0 |
+| Translation | Hy-MT3 30B-A3B Q4 (LM Studio) | 19.5 GB | Apache 2.0 |
 | Translation | Qwen3.8 27B 4-bit (LM Studio) | Already on this Mac | Apache 2.0 |
 | Speech, both | Qwen3-TTS 1.7B CustomVoice 8-bit (MLX) | 3.1 GB | Apache 2.0 |
 | Speech, both | macOS Samantha and Milena | Already on this Mac | Baseline only |
@@ -37,8 +37,8 @@ Round 2, only if round 1 falls short:
 
 | If this fails | Try | Download |
 |---|---|---|
-| Translation quality | Hy-MT3 30B-A3B Q4 | 19.5 GB |
-| Translation quality, still | Reassess TranslateGemma and its licence | 6.7 to 15.2 GB |
+| Translation speed or memory | Hy-MT3 7B Q8 | 8.7 GB |
+| Translation quality | Reassess TranslateGemma and its licence | 6.7 to 15.2 GB |
 | Russian voice | Qwen3-TTS VoiceDesign, to create a Russian voice, and Base, to keep it fixed | About 6 GB |
 | Russian voice, still | Silero v5.6, non-commercial only | 0.15 GB |
 
@@ -141,6 +141,6 @@ Open: a native English speaker to read the English clips.
 [GigaAM v4 MLX](https://huggingface.co/aystream/GigaAM-v4-e2e-rnnt-mlx) ·
 [Parakeet v3](https://huggingface.co/mlx-community/parakeet-tdt-0.6b-v3) ·
 [Qwen3-ASR](https://huggingface.co/mlx-community/Qwen3-ASR-1.7B-8bit) ·
-[Hy-MT3 7B](https://huggingface.co/tencent/Hy-MT3-7B-GGUF) ·
+[Hy-MT3 30B](https://huggingface.co/tencent/Hy-MT3-30B-A3B-GGUF) ·
 [Qwen3-TTS](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice) ·
 [Silero licence](https://github.com/snakers4/silero-models#licence)

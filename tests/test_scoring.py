@@ -61,3 +61,20 @@ def test_scripts_satisfy_their_own_requirements(clip):
 def test_translation_never_leaves_this_mac():
     with pytest.raises(ValueError):
         engines.Translator("any", "http://192.168.1.5:8081")
+
+
+def test_identical_translations_are_judged_once(tmp_path, monkeypatch):
+    from argparse import Namespace
+
+    from signal_translator import benchmark
+
+    monkeypatch.setattr(benchmark, "RESULTS", tmp_path)
+    for model, text in (("a", "Привет"), ("b", "Привет"), ("c", "Алло")):
+        row = {"id": "en01", "text": text}
+        (tmp_path / f"translate-scripts-{model}.json").write_text(json.dumps([row]))
+    asked = []
+    monkeypatch.setattr("builtins.input", lambda question: asked.append(question) or "u")
+    monkeypatch.setattr(benchmark, "SCRIPTS", Path(__file__).parent.parent / "benchmark/clips.json")
+    assert benchmark.judge(Namespace(what="translations"))
+    assert len(asked) == 2
+    assert len(json.loads((tmp_path / "judged-translations.json").read_text())) == 3
