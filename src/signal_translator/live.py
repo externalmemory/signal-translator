@@ -1,0 +1,303 @@
+"""Phase 3: translate a call as it happens.
+
+Listener thread: call audio -> pause detection -> queue of utterances.
+Worker thread: speech-to-text -> translation -> speech -> player.
+Each thread loads its own models, because MLX work belongs to the thread that made it.
+"""
+
+import os
+import queue
+import signal
+import socket
+import sys
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+from . import audio, engines, scoring
+
+FRAME = 512  # Samples at 16 kHz: 32 ms, the size the pause detector needs.
+FRAME_SECONDS = FRAME / engines.STT_RATE
+RATIO = audio.RATE // engines.STT_RATE
+MODEL_FILE = "~/.lmstudio/models/tencent/Hy-MT3-30B-A3B-GGUF/Hy-MT3-30B-A3B-Q4_K_M.gguf"
+# Everything stays possible except network connections that leave this Mac.
+OFFLINE_PROFILE = """(version 1)(allow default)(deny network-outbound)
+(allow network-outbound (remote ip "localhost:*"))(allow network-outbound (remote unix-socket))"""
+OFFLINE_MARK = "SIGNAL_TRANSLATOR_OFFLINE"
+
+
+@dataclass
+class Utterance:
+    audio: np.ndarray
+    ended: float  # When the speaker stopped, on the monotonic clock.
+    started: float | None = field(default=None)  # When its translation began to play.
+    direction: str = ""
+
+
+class Segmenter:
+    """Cuts a stream of 32 ms frames into utterances, at pauses."""
+
+    def __init__(self, pause: float = 0.7, longest: float = 25.0):
+        self.pause_frames = round(pause / FRAME_SECONDS)
+        self.longest_frames = round(longest / FRAME_SECONDS)
+        self.lead_in = deque(maxlen=round(0.3 / FRAME_SECONDS))
+        self.frames: list[np.ndarray] = []
+        self.voiced = self.quiet = 0
+
+    def feed(self, frame: np.ndarray, probability: float) -> np.ndarray | None:
+        """Returns an utterance when one is complete."""
+        if not self.frames:
+            self.lead_in.append(frame)
+            if probability < 0.5:
+                return None
+            self.frames, self.voiced, self.quiet = list(self.lead_in), 1, 0
+            self.lead_in.clear()
+            return None
+        self.frames.append(frame)
+        if probability >= 0.35:
+            self.voiced, self.quiet = self.voiced + 1, 0
+        else:
+            self.quiet += 1
+        if self.quiet < self.pause_frames and len(self.frames) < self.longest_frames:
+            return None
+        frames, voiced = self.frames, self.voiced
+        self.frames = []
+        # Under 0.2 s is a click or a breath, not a word.
+        return np.concatenate(frames) if voiced * FRAME_SECONDS >= 0.2 else None
+
+
+class Resampler:
+    """Changes the rate by a whole number, without clicks where blocks join."""
+
+    def __init__(self, up: int = 1, down: int = 1):
+        from scipy.signal import firwin
+
+        self.up, self.down = up, down
+        self.taps = firwin(48 * max(up, down) + 1, 0.92 / max(up, down)) * up
+        self.state = np.zeros(len(self.taps) - 1)
+
+    def __call__(self, block: np.ndarray) -> np.ndarray:
+        from scipy.signal import lfilter
+
+        if not len(block):  # The voice model can end with an empty piece.
+            return np.zeros(0, np.float32)
+        spaced = np.zeros(len(block) * self.up)
+        spaced[:: self.up] = block
+        smooth, self.state = lfilter(self.taps, 1.0, spaced, zi=self.state)
+        return smooth[:: self.down].astype(np.float32)
+
+
+class Player:
+    """Feeds Signal's microphone. Plays silence between translations, so it never restarts."""
+
+    def __init__(self):
+        self.pieces: deque[tuple[np.ndarray, Utterance]] = deque()
+        self.gaps = 0
+
+    def add(self, samples: np.ndarray, utterance: Utterance) -> None:
+        self.pieces.append((samples, utterance))
+
+    def fill(self, out, frames, _time, status) -> None:
+        self.gaps += bool(status)
+        out[:] = 0
+        done = 0
+        while done < frames and self.pieces:
+            samples, utterance = self.pieces[0]
+            if utterance.started is None:
+                utterance.started = time.monotonic()
+            take = min(frames - done, len(samples))
+            out[done : done + take] = samples[:take, None]
+            done += take
+            if take == len(samples):
+                self.pieces.popleft()
+            else:
+                self.pieces[0] = (samples[take:], utterance)
+
+
+class Live:
+    def __init__(self, args, server: engines.TranslationServer):
+        self.args, self.server = args, server
+        self.voices = {"en": args.en_voice, "ru": args.ru_voice}
+        self.raw: queue.Queue[tuple[np.ndarray, float]] = queue.Queue()
+        self.utterances: queue.Queue[Utterance] = queue.Queue()
+        self.player = Player()
+        self.spoken: deque[Utterance] = deque()
+        self.stop = threading.Event()
+        self.ready = [threading.Event(), threading.Event()]
+        self.failure: Exception | None = None
+        self.last_audio = 0.0
+        self.input_gaps = 0
+
+    def heard(self, data, _frames, _time, status) -> None:
+        self.input_gaps += bool(status)
+        self.last_audio = time.monotonic()
+        self.raw.put((data.mean(axis=1), self.last_audio))
+
+    def guard(self, work) -> None:
+        try:
+            work()
+        except Exception as error:  # Any failure must stop the program, not one thread.
+            self.failure = error
+            self.stop.set()
+
+    def listen(self) -> None:
+        probability, segmenter = engines.load_vad(), Segmenter(self.args.pause)
+        down = Resampler(down=RATIO)
+        probability(np.zeros(FRAME, np.float32))
+        self.ready[0].set()
+        while not self.stop.is_set():
+            try:
+                block, when = self.raw.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            frame = down(block)
+            samples = segmenter.feed(frame, probability(frame))
+            if samples is not None:
+                self.utterances.put(Utterance(samples, when - segmenter.quiet * FRAME_SECONDS))
+                if self.utterances.qsize() > 1:
+                    print(f"{self.utterances.qsize()} utterances are waiting")
+
+    def work(self) -> None:
+        transcribe = engines.load_stt("gigaam")
+        speak = engines.load_tts("qwen-tts")
+        self.server.wait()
+        translator = engines.Translator("hy-mt3", self.server.url)
+        # The first run of each model is slow, so do it before the call needs it.
+        transcribe(np.random.default_rng(0).normal(0, 0.01, 32_000).astype(np.float32))
+        for lang, text in (("en", "Good morning."), ("ru", "Доброе утро.")):
+            translator.for_speech(text, "ru" if lang == "en" else "en")
+            list(speak(text, lang, self.voices[lang]))
+        self.ready[1].set()
+        failures = 0
+        while not self.stop.is_set():
+            try:
+                utterance = self.utterances.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            try:
+                self.interpret(utterance, transcribe, translator, speak)
+                failures = 0
+            except Exception as error:  # Losing one sentence is better than losing the call.
+                failures += 1
+                print(f"NOT TRANSLATED: {type(error).__name__}. Please ask them to repeat it.")
+                if failures == 3:
+                    raise
+
+    def interpret(self, utterance: Utterance, transcribe, translator, speak) -> None:
+        text = transcribe(utterance.audio)
+        seconds = len(utterance.audio) / engines.STT_RATE
+        if not scoring.normalise(text):
+            print(f"No words recognised in {seconds:.1f} s of sound")
+            return
+        source = scoring.language(text)
+        target = "ru" if source == "en" else "en"
+        translation = translator.for_speech(text, target)
+        utterance.direction = f"{source} to {target}, {seconds:.1f} s of speech"
+        if self.args.show_text:
+            print(f"  {source}: {text}\n  {target}: {translation}")
+        # Hold back the first piece until the second is ready, so that playback cannot run dry.
+        held, up = [], None
+        for piece, rate in speak(translation, target, self.voices[target]):
+            up = up or Resampler(up=audio.RATE // rate)
+            held.append(up(piece))
+            if len(held) >= 2 or utterance.started is not None:
+                while held:
+                    self.player.add(held.pop(0), utterance)
+        for samples in held:
+            self.player.add(samples, utterance)
+        self.spoken.append(utterance)
+
+    def report(self) -> None:
+        while self.spoken and self.spoken[0].started is not None:
+            done = self.spoken.popleft()
+            print(f"{done.direction}: spoken {done.started - done.ended:.1f} s after it ended")
+
+    def run(self) -> bool:
+        threads = [
+            threading.Thread(target=self.guard, args=(work,), daemon=True)
+            for work in (self.listen, self.work)
+        ]
+        for thread in threads:
+            thread.start()
+        while not all(event.is_set() for event in self.ready) and not self.stop.is_set():
+            time.sleep(0.1)
+        if not self.stop.is_set():
+            self.call()
+        self.stop.set()
+        for thread in threads:
+            thread.join(10)
+        if self.failure:
+            raise RuntimeError(f"the translator stopped: {self.failure}") from self.failure
+        return True
+
+    def call(self) -> None:
+        source = audio.sd.InputStream(
+            device=audio.find_device(audio.CALL_AUDIO), samplerate=audio.RATE, channels=2,
+            blocksize=FRAME * RATIO, callback=self.heard,
+        )
+        sink = audio.sd.OutputStream(
+            device=audio.find_device(audio.TRANSLATOR_MIC), samplerate=audio.RATE, channels=2,
+            callback=self.player.fill,
+        )
+        with sink, source:  # The recorder opens last: see docs/phase1-results.md.
+            self.last_audio = time.monotonic()
+            print("Ready. Translating until you press Ctrl-C.", flush=True)
+            try:
+                while not self.stop.is_set():
+                    time.sleep(0.1)
+                    self.report()
+                    if time.monotonic() - self.last_audio > 3:
+                        raise audio.AudioError("the call audio device stopped sending sound")
+            except KeyboardInterrupt:
+                print("\nStopping.")
+        print(f"{self.input_gaps} recording and {self.player.gaps} playback glitches")
+
+
+def go_offline() -> None:
+    """Restarts this program with outside connections blocked, then proves that they are."""
+    if os.environ.get(OFFLINE_MARK) != "1":
+        os.environ |= {OFFLINE_MARK: "1", "HF_HUB_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1"}
+        os.execv(
+            "/usr/bin/sandbox-exec",
+            ["sandbox-exec", "-p", OFFLINE_PROFILE, sys.executable, *sys.argv],
+        )
+    try:
+        socket.create_connection(("1.1.1.1", 443), timeout=3).close()
+    except PermissionError:
+        print("Internet access is blocked for the translator.")
+        return
+    except OSError:
+        pass
+    raise RuntimeError("could not confirm that internet access is blocked")
+
+
+def live(args) -> bool:
+    """Translate a call as it happens."""
+    go_offline()
+    # Closing the terminal must also stop the translation server, which holds 19 GB.
+    for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(number, signal.default_int_handler)
+    print("Loading the models...", flush=True)
+    server = engines.TranslationServer(Path(args.model_file).expanduser())
+    try:
+        return Live(args, server).run()
+    except KeyboardInterrupt:
+        return True
+    finally:
+        server.close()
+
+
+def add_command(commands) -> None:
+    parser = commands.add_parser("live", help=live.__doc__)
+    parser.set_defaults(run=live)
+    parser.add_argument("--pause", type=float, default=0.7, help="seconds of silence to wait for")
+    parser.add_argument("--en-voice", default="aiden")
+    parser.add_argument("--ru-voice", default="serena")
+    parser.add_argument("--model-file", default=MODEL_FILE)
+    parser.add_argument(
+        "--show-text", action="store_true", help="show the conversation on screen; nothing is saved"
+    )

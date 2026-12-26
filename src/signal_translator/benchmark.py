@@ -167,11 +167,15 @@ def speak(args) -> bool:
     synthesise = engines.load_tts("qwen-tts")
     rows = []
     for voice in args.voices.split(","):
-        synthesise("Good morning.", "en", voice)  # Not timed.
+        list(synthesise("Good morning.", "en", voice))  # Not timed.
         for lang, clip in sentences:
             start = time.perf_counter()
             # Qwen3-TTS misreads Russian numbers written as digits, so they are spelled out.
-            samples, rate, first = synthesise(clip.get("spoken", clip["text"]), lang, voice)
+            pieces, first = [], None
+            for piece, rate in synthesise(clip.get("spoken", clip["text"]), lang, voice):
+                pieces.append(piece)
+                first = first or time.perf_counter() - start
+            samples = np.concatenate(pieces)
             total = time.perf_counter() - start
             path = CLIPS / "speech" / f"qwen-{voice}" / f"{clip['id']}.wav"
             write_speech(path, samples, rate)

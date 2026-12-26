@@ -8,7 +8,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import analysis, audio, benchmark
+from . import analysis, audio, benchmark, live
 
 CLIPS = {
     "en": ("Samantha", "Good afternoon. This is the interpreter test. The meeting is on "
@@ -146,6 +146,7 @@ def main() -> None:
         if function in (play, loopcheck):
             sub.add_argument("clip", type=Path)
     benchmark.add_commands(commands)
+    live.add_command(commands)
     args = parser.parse_args()
     try:
         ok = args.run(args)

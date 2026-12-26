@@ -1,7 +1,11 @@
 # Phase 2 results
 
-**Interim, 2026-12-26.** Nothing here has been judged by a person, and no clip has gone through a
-real call yet. Clips were read by the macOS voices, which are cleaner than real speech.
+**Accepted by the owner on 2026-12-26: "all models are good enough for now".** Chosen: GigaAM v4,
+Hy-MT3 30B-A3B and Qwen3-TTS.
+
+Two parts of the plan were not done. No clips were recorded through a call, so the figures below
+are for the macOS voices, which are cleaner than real speech. Translations were not scored one by
+one.
 
 ## Speech-to-text, synthetic clips
 
@@ -24,5 +28,16 @@ check does not catch every wrong word, so blind judging still decides.
 ## Voice
 
 Qwen3-TTS: first audio within 0.2 s, about 0.26 s of work per second of speech, 3.7 GB peak.
-It misread Russian numbers written as digits; spelled out, all 12 trials were right. Accent and
-word stress are not judged yet.
+It misread Russian numbers written as digits; spelled out, all 12 trials were right. 
+Blind scoring covered 17 of 120 clips:
+
+| Voice | English good | Russian good | Russian with wrong stress |
+|---|---|---|---|
+| Qwen aiden | 2 of 2 | 2 of 5 | 3 |
+| Qwen ryan | none scored | 1 of 4 | 3 |
+| Qwen serena | 3 of 3 | 1 of 1 | 0 |
+| macOS (Samantha, Milena) | 1 of 1 | 4 of 4 | 0 |
+
+Wrong stress is well above the 10% bar, but the owner does not consider it a blocker. The
+stutter heard at the start of clips is not in the audio files, so it probably came from starting
+the player for each one. The live translator keeps its output open.
