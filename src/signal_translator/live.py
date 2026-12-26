@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import audio, engines, scoring
+from . import analysis, audio, engines, scoring
 
 FRAME = 512  # Samples at 16 kHz: 32 ms, the size the pause detector needs.
 FRAME_SECONDS = FRAME / engines.STT_RATE
@@ -68,6 +68,28 @@ class Segmenter:
         self.frames = []
         # Under 0.2 s is a click or a breath, not a word.
         return np.concatenate(frames) if voiced * FRAME_SECONDS >= 0.2 else None
+
+
+class Meter:
+    """Says what is arriving from the call, so that silence can be told from a missed sentence."""
+
+    def __init__(self, every: float = 10.0):
+        self.size = round(every / FRAME_SECONDS)
+        self.peaks: list[float] = []
+        self.voiced = 0
+        self.connected = False
+
+    def feed(self, frame: np.ndarray, probability: float) -> str | None:
+        self.peaks.append(float(np.abs(frame).max()))
+        self.voiced += probability >= 0.5
+        if len(self.peaks) < self.size:
+            return None
+        peak, voiced = analysis.dbfs(max(self.peaks)), self.voiced * FRAME_SECONDS
+        self.peaks, self.voiced = [], 0
+        was, self.connected = self.connected, peak > analysis.SILENCE_DBFS
+        if self.connected:
+            return f"Call sound: peak {peak:.0f} dBFS, {voiced:.1f} s of speech in the last 10 s"
+        return "Call sound: silent" if was else None
 
 
 class Resampler:
@@ -121,7 +143,6 @@ class Player:
 class Live:
     def __init__(self, args, server: engines.TranslationServer):
         self.args, self.server = args, server
-        self.voices = {"en": args.en_voice, "ru": args.ru_voice}
         self.raw: queue.Queue[tuple[np.ndarray, float]] = queue.Queue()
         self.utterances: queue.Queue[Utterance] = queue.Queue()
         self.player = Player()
@@ -146,7 +167,7 @@ class Live:
 
     def listen(self) -> None:
         probability, segmenter = engines.load_vad(), Segmenter(self.args.pause)
-        down = Resampler(down=RATIO)
+        down, meter = Resampler(down=RATIO), Meter()
         probability(np.zeros(FRAME, np.float32))
         self.ready[0].set()
         while not self.stop.is_set():
@@ -155,7 +176,10 @@ class Live:
             except queue.Empty:
                 continue
             frame = down(block)
-            samples = segmenter.feed(frame, probability(frame))
+            chance = probability(frame)
+            if status := meter.feed(frame, chance):
+                print(status)
+            samples = segmenter.feed(frame, chance)
             if samples is not None:
                 self.utterances.put(Utterance(samples, when - segmenter.quiet * FRAME_SECONDS))
                 if self.utterances.qsize() > 1:
@@ -170,7 +194,7 @@ class Live:
         transcribe(np.random.default_rng(0).normal(0, 0.01, 32_000).astype(np.float32))
         for lang, text in (("en", "Good morning."), ("ru", "Доброе утро.")):
             translator.for_speech(text, "ru" if lang == "en" else "en")
-            list(speak(text, lang, self.voices[lang]))
+            list(speak(text, lang, self.args.voice))
         self.ready[1].set()
         failures = 0
         while not self.stop.is_set():
@@ -201,7 +225,7 @@ class Live:
             print(f"  {source}: {text}\n  {target}: {translation}")
         # Hold back the first piece until the second is ready, so that playback cannot run dry.
         held, up = [], None
-        for piece, rate in speak(translation, target, self.voices[target]):
+        for piece, rate in speak(translation, target, self.args.voice):
             up = up or Resampler(up=audio.RATE // rate)
             held.append(up(piece))
             if len(held) >= 2 or utterance.started is not None:
@@ -295,8 +319,7 @@ def add_command(commands) -> None:
     parser = commands.add_parser("live", help=live.__doc__)
     parser.set_defaults(run=live)
     parser.add_argument("--pause", type=float, default=0.7, help="seconds of silence to wait for")
-    parser.add_argument("--en-voice", default="aiden")
-    parser.add_argument("--ru-voice", default="serena")
+    parser.add_argument("--voice", default="serena", help="used for both languages")
     parser.add_argument("--model-file", default=MODEL_FILE)
     parser.add_argument(
         "--show-text", action="store_true", help="show the conversation on screen; nothing is saved"

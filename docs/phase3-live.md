@@ -1,6 +1,6 @@
 # Phase 3: live translation
 
-**Status: works in simulation, not yet tried in a call.**
+**Status: works in short calls. The 30 minute test is still to do.**
 
     uv run --group benchmark signal-translator live
 
@@ -11,7 +11,7 @@ models from `benchmark download`. Wait for `Ready`, then answer the call. Ctrl-C
 |---|---|
 | `--show-text` | Show the conversation on screen. It is never saved |
 | `--pause 1.0` | Wait longer before translating, if it cuts people off |
-| `--ru-voice`, `--en-voice` | `aiden`, `ryan`, `serena` and others |
+| `--voice` | `serena` for both languages, unless changed to `aiden`, `ryan` or others |
 
 ## How it protects the conversation
 
@@ -19,7 +19,7 @@ models from `benchmark download`. Wait for `Ready`, then answer the call. Ctrl-C
   this Mac. It checks this at start-up and refuses to run otherwise.
 - The translation server is llama.cpp, not LM Studio. Only this Mac can reach it, and its log is
   off.
-- Without `--show-text`, only timings are printed.
+- Without `--show-text`, only timings and sound levels are printed.
 
 ## Simulation, 2026-12-26
 
@@ -30,6 +30,27 @@ A second program played clips into Signal's speaker device and recorded Signal's
 - Speech began 1.4 to 2.1 s after the speaker stopped. The target is 3 s.
 - No recording or playback glitches.
 - Not covered: real voices, phone audio, 30 minutes of running, and an echo from a speakerphone.
+
+## Calls, 2026-12-26
+
+| Call | Sentences | Speech began after |
+|---|---|---|
+| 1 | 3 Russian | 1.1 to 1.3 s |
+| 2 | 5 Russian | 1.1 to 1.2 s |
+| 3 | 3 English, 3 Russian | 1.1 to 1.9 s |
+
+- The owner reported that translation works in both directions. No glitches or failed sentences.
+- One more call reached the translator as silence, because the caller used the wrong headset. Sound
+  levels are now printed every 10 s during a call, to show this.
+- The owner chose one voice for both languages. Voices also drift in pitch between sentences. A
+  temperature of 0.7 cut that from 10% to 7% for Serena. At 0.5 word errors rose, and at 0.2 the
+  voice ran on without stopping, so its length is now limited.
+
+## Known limits
+
+- If one person starts within 0.7 s of another, both become one utterance. When they speak
+  different languages, part of it can be lost, and only one language is translated.
+- There is no echo filter, so a loud speakerphone can feed a translation back in.
 
 ## Test in a call
 

@@ -77,7 +77,11 @@ def load_tts(name: str):
     def speak(text: str, lang: str, voice: str):
         mx.random.seed(0)  # Same text, same speech.
         for result in model.generate(
-            text, voice=voice, lang_code=LANGUAGES[lang], stream=True, streaming_interval=0.4
+            text, voice=voice, lang_code=LANGUAGES[lang], stream=True, streaming_interval=0.4,
+            # Lower keeps the voice steadier between sentences, but below this it garbles words.
+            temperature=0.7,
+            # The model can run on without end. Normal speech needs under 80% of this.
+            max_tokens=60 + int(1.6 * len(text)),
         ):
             yield np.array(result.audio, dtype=np.float32), result.sample_rate
 

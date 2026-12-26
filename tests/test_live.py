@@ -38,6 +38,15 @@ def test_a_monologue_is_cut_without_losing_any_of_it():
     assert sum(found) == pytest.approx(12.7, abs=0.1)
 
 
+def test_meter_tells_silence_from_sound():
+    meter = live.Meter(every=FRAME_SECONDS)
+    loud, silent = np.full(FRAME, 0.1), np.zeros(FRAME)
+    assert meter.feed(silent, 0) is None
+    assert "peak -20 dBFS" in meter.feed(loud, 0)
+    assert "silent" in meter.feed(silent, 0)
+    assert meter.feed(silent, 0) is None  # Said once, not every 10 s.
+
+
 @pytest.mark.parametrize("up, down", [(1, 3), (2, 1)])
 def test_resampling_in_blocks_matches_one_pass(up, down):
     pytest.importorskip("scipy")
@@ -63,7 +72,7 @@ def test_player_joins_pieces_and_fills_with_silence():
 
 
 def interpreter(show_text=False):
-    args = SimpleNamespace(en_voice="e", ru_voice="r", show_text=show_text, pause=0.7)
+    args = SimpleNamespace(voice="v", show_text=show_text, pause=0.7)
     return live.Live(args, server=None)
 
 
