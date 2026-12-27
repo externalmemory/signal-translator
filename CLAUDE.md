@@ -29,6 +29,8 @@ after commit db13335, and are in the git history.
 - The Russian voice misreads numbers written as digits, so `for_speech` spells them out.
 - Voice temperature 0.7: higher drifts in pitch between sentences, 0.5 garbles words, and at 0.2 it
   ran on without stopping. Asking the model for a flat tone made no reliable difference.
+- Signal opens its page to the answering helper only after 2 s without another request. Asking on
+  every look, as it first did, put that off forever and left it blind after a restart.
 - `live --answer` must start the helper before going offline: a sandboxed program cannot pass
   arguments to an app it opens.
 - The copy that runs at login is in `~/Library/Application Support/signal-translator/app`. To update

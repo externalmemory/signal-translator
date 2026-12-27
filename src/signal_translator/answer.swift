@@ -96,9 +96,26 @@ func signalApp() -> NSRunningApplication? {
     NSRunningApplication.runningApplications(withBundleIdentifier: signalID).first
 }
 
+/// Signal describes its page only when asked, and only once nobody has asked again for 2 s. Asking
+/// more often than that would put it off forever.
+struct Asking {
+    var last = Date.distantPast
+
+    mutating func isDue(_ now: Date) -> Bool {
+        if now.timeIntervalSince(last) < 10 { return false }
+        last = now
+        return true
+    }
+}
+
+var asking = Asking()
+// The window's own frame has about 13 parts. The page adds over a hundred.
+let framePartsAtMost = 40
+
 func windows(_ app: AXUIElement) -> [AXUIElement] {
-    // Chromium describes its page only when asked.
-    AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+    if asking.isDue(Date()) {
+        AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+    }
     return value(app, kAXWindowsAttribute) as? [AXUIElement] ?? []
 }
 
@@ -114,6 +131,9 @@ if arguments.contains("--self-test") {
     precondition(run(Company(), [(0, 2), (5, 1), (9, nil), (16, 1)]) == nil)
     precondition(run(Company(), [(0, 1), (500, 1)]) == nil)
     precondition(run(Company(answered: true), [(0, 1), (59, 1), (60, 1)]) == 60)
+    var asking = Asking()
+    let asked = stride(from: 0.0, to: 30, by: 0.7).filter { asking.isDue(start + $0) }
+    precondition(asked.count == 3 && zip(asked, asked.dropFirst()).allSatisfy { $1 - $0 > 2.5 })
     precondition(firstNumber("1 person") == 1 && firstNumber("12 people") == 12 && firstNumber("Group call") == nil)
     say("OK")
     exit(0)
@@ -126,26 +146,33 @@ guard AXIsProcessTrustedWithOptions(ask as CFDictionary) else {
 if arguments.contains("--ask") || arguments.contains("--check") {
     guard let app = signalApp() else { say("SIGNAL NOT RUNNING"); exit(3) }
     let element = AXUIElementCreateApplication(app.processIdentifier)
-    _ = windows(element)
-    Thread.sleep(forTimeInterval: 2)
-    let start = Date()
-    var named = 0
-    let (_, seen) = search(windows(element), limit: 5000) { if !classes($0).isEmpty { named += 1 }; return false }
-    say("READY: \(windows(element).count) Signal windows, \(seen) parts, \(named) with class names, "
-        + "\(Int(Date().timeIntervalSince(start) * 1000)) ms")
-    exit(0)
+    var seen = 0
+    for _ in 0..<16 {
+        seen = search(windows(element), limit: 5000) { _ in false }.1
+        if seen > framePartsAtMost { break }
+        Thread.sleep(forTimeInterval: 0.5)
+    }
+    let found = "\(windows(element).count) Signal windows, \(seen) parts"
+    say(seen > framePartsAtMost ? "READY: \(found)" : "CANNOT SEE SIGNAL'S PAGE: \(found)")
+    exit(seen > framePartsAtMost ? 0 : 5)
 }
 guard arguments.count == 3, let owner = pid_t(arguments[1]) else { say("BAD ARGUMENTS"); exit(4) }
 
 let activity = ProcessInfo.processInfo.beginActivity(
     options: .userInitiatedAllowingIdleSystemSleep, reason: "Waiting for calls")
 var pressed = Date.distantPast, left = Date.distantPast, warned = false
+var pageSeen = Date(), blind = false
 var company = Company(), shown = 0
 say("Answering every call that Signal lets ring.")
 while kill(owner, 0) == 0 {
     Thread.sleep(forTimeInterval: 0.7)
-    if !FileManager.default.fileExists(atPath: arguments[2]) { continue }
+    if !FileManager.default.fileExists(atPath: arguments[2]) {
+        pageSeen = Date()
+        continue
+    }
     guard let app = signalApp() else {
+        asking = Asking()  // A new Signal must be asked again.
+        pageSeen = Date()
         if !warned { say("WARNING: Signal is not running, so calls cannot be answered.") }
         warned = true
         continue
@@ -156,12 +183,20 @@ while kill(owner, 0) == 0 {
         say(warned ? "WARNING: Signal's window is closed, so calls cannot be answered." : "Signal's window is open.")
     }
     var button: AXUIElement?, counter: AXUIElement?, leave: AXUIElement?
-    _ = search(open, limit: 2500) { element in
+    let (_, parts) = search(open, limit: 2500) { element in
         let found = classes(element)
         if !acceptClasses.isDisjoint(with: found) { button = element }
         if found.contains(countClass) { counter = element }
         if found.contains(leaveClass) { leave = element }
         return button != nil
+    }
+    if open.isEmpty || button != nil || parts > framePartsAtMost {
+        pageSeen = Date()
+        if blind { say("Signal's page is visible again.") }
+        blind = false
+    } else if !blind && Date().timeIntervalSince(pageSeen) > 20 {
+        blind = true
+        say("WARNING: Signal's page cannot be read, so calls cannot be answered.")
     }
     if let leave {
         let count = counter.flatMap { labels($0).lazy.compactMap(firstNumber).first }

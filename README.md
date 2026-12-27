@@ -134,6 +134,8 @@ Translator** to start it again. `login --off` turns this off. The log, with timi
   call, no sound arrives: check the caller's microphone and Signal's speaker setting.
 - **The caller hears nothing:** check that the translator is not muted, and Signal's microphone
   setting.
+- **Calls keep ringing:** the log says `WARNING` if the helper cannot see Signal. Run `answer-setup`
+  while Signal is open: it says what is missing.
 - **Sound problems in a call:** `clips`, `play clips/en.wav`, `record` and `loopcheck clips/en.wav`
   test each direction without translating. Get everyone's agreement before you use `record`, and
   delete `recordings/` afterwards.
