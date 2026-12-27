@@ -1,4 +1,4 @@
-"""Phase 2: compare models offline on scripted clips. See docs/phase2-plan.md."""
+"""Compares models offline, on the scripted clips in benchmark/clips.json."""
 
 import gc
 import json
@@ -260,7 +260,7 @@ def judge(args) -> bool:
 
 
 def add_commands(commands) -> None:
-    parser = commands.add_parser("benchmark", help="Compare models offline (phase 2)")
+    parser = commands.add_parser("benchmark", help="Compare models offline")
     steps = parser.add_subparsers(required=True, metavar="step")
     for function in (download, synth, capture, stt, translate, speak, judge):
         sub = steps.add_parser(function.__name__, help=function.__doc__)

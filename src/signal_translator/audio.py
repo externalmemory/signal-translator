@@ -20,7 +20,7 @@ def find_device(name: str) -> int:
     for index, device in enumerate(sd.query_devices()):
         if device["name"] == name:
             return index
-    raise AudioError(f'Audio device "{name}" not found. See docs/setup.md, step 1.')
+    raise AudioError(f'Audio device "{name}" not found. See "Audio devices" in README.md.')
 
 
 def device_rate(name: str) -> int:

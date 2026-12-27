@@ -1,4 +1,4 @@
-"""Phase 3: translate a call as it happens.
+"""Translates a call as it happens.
 
 Listener thread: call audio -> pause detection -> queue of utterances.
 Worker thread: speech-to-text -> translation -> speech -> player.
@@ -366,7 +366,7 @@ class Live:
             device=audio.find_device(audio.TRANSLATOR_MIC), samplerate=audio.RATE, channels=2,
             callback=self.player.fill,
         )
-        with sink, source:  # The recorder opens last: see docs/phase1-results.md.
+        with sink, source:  # The recorder opens last, or it can stop when playback starts.
             self.last_audio = time.monotonic()
             helper = answer.Helper(Path(os.environ[ANSWER_FOLDER])) if self.args.answer else None
             if helper:

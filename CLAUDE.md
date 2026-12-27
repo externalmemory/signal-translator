@@ -1,18 +1,35 @@
 # signal-translator
 
-Read `docs/plan.md` for the design and `docs/setup.md` for the Mac steps.
+A local English–Russian interpreter for Signal calls. The owner called it code complete on
+2026-12-27. `README.md` covers set-up and use. The plan and test results of each phase were removed
+after commit db13335, and are in the git history.
 
-- All planned phases are done, see `docs/phase4-group.md`. The owner accepted phases 3 and 4
-  on 2026-12-27, after calls of 7 to 8 minutes. The planned 30 minute call was not made.
-- Decided by the owner: translate after each pause, one voice (Serena, calm, 1.25 times speed) for both languages, join
-  calls by hand first and automate last (the owner asked for automatic answering on 2026-12-26). The code runs only on the Mac Mini.
+## Rules
+
 - Signal's speaker is BlackHole 16ch and its microphone is BlackHole 2ch. Never merge them.
 - Never commit call audio or transcripts, and never write them to logs. Recording is only
   ever an explicit command.
+- `glossary.txt` is private: it stays out of the repo and the logs, like the conversation.
 - `live` must stay unable to reach the internet, and must not print the conversation by default.
-- `live --answer` picks up every call that Signal lets ring: Signal rejects people this account has
-  not accepted, so the owner dropped the caller list on 2026-12-27. Changing
-  `answer.swift` makes the owner grant Accessibility access again, so change it rarely.
+- Changing `answer.swift` makes the owner grant Accessibility access again, so change it rarely.
+
+## Decided by the owner
+
+- Translate after each pause. One voice for both languages: Serena, calm, 1.25 times speed.
+- Answer every call that Signal lets ring, without a list of callers: Signal rejects people this
+  account has not accepted, and displayed names are easy to copy.
+- Prefer models with open licences. That ruled out TranslateGemma, and Silero for the Russian voice.
+- The code runs only on the Mac Mini.
+
+## Good to know
+
 - `live` runs as two processes: `keeper.py` restarts the second one. Stop the first (the oldest).
-- `glossary.txt` is private and stays out of the repo and the logs, like the conversation.
-- `uv run pytest` needs no audio hardware or models. `selftest` needs the Mac, with no call running.
+- Open the recorder after the player. On this Mac, a recorder opened before another audio stream
+  stopped when playback started.
+- The Russian voice misreads numbers written as digits, so `for_speech` spells them out.
+- Voice temperature 0.7: higher drifts in pitch between sentences, 0.5 garbles words, and at 0.2 it
+  ran on without stopping. Asking the model for a flat tone made no reliable difference.
+- `live --answer` must start the helper before going offline: a sandboxed program cannot pass
+  arguments to an app it opens.
+- `uv run --group benchmark pytest` needs no audio hardware or models. `selftest` needs the Mac, with
+  no call running.

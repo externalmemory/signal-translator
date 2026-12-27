@@ -1,14 +1,139 @@
 # signal-translator
 
-A local English–Russian interpreter for Signal calls. A Mac Mini joins the call with its
-own Signal account, waits for each pause, and speaks the translation back into the call.
-Speech recognition, translation and speech synthesis all run on the Mac itself.
+A local English–Russian interpreter for Signal calls. A Mac joins the call with its own Signal
+account, waits for each pause, and speaks the translation back into the call. Speech recognition,
+translation and speech all run on the Mac itself, with internet access blocked for the translator.
 
-**Status: all planned phases are done.** Live translation works in real calls, in both directions, and in a small
-group call. It can answer calls by itself. It filters out its own echo, and has a glossary, a
-mute shortcut, a menu bar item and automatic restarts. Long calls and larger groups are untested.
+It works in one-to-one and small group calls, and speech usually starts 1 to 2 seconds after the
+speaker stops. Calls longer than about 8 minutes and groups larger than three are untested.
 
-- [docs/setup.md](docs/setup.md): set up the Mac and run the phase 1 tests
-- [docs/phase3-live.md](docs/phase3-live.md): run the live translator
-- [docs/phase4-group.md](docs/phase4-group.md): echo filter, glossary, mute and restarts
-- [docs/plan.md](docs/plan.md): design, phases and pass conditions
+## Quick start
+
+Once the Mac is [set up](#setup), run this from the repository folder:
+
+    .venv/bin/signal-translator live --answer
+
+Wait for `Ready` (about 10 seconds), then call the Mac's Signal account. It answers, translates in
+both directions, and leaves a group call when everyone else has gone. Ctrl-C stops it.
+
+For the best results, take turns, leave a gap after long sentences, and wear headphones. Tell
+people that a computer is translating.
+
+## Usage
+
+| Option of `live` | Use |
+|---|---|
+| `--answer` | Answer every call that Signal lets ring. Without it, answer by hand |
+| `--show-text` | Show the conversation on screen. It is never saved |
+| `--pause 1.0` | Wait longer before translating, if it cuts people off. The default is 0.7 s |
+| `--speed 1` | How fast it speaks: 1.25 by default, 1 is the voice's own pace |
+| `--expression 0.3` | How lively it sounds: 0.5 (calm) by default, 0.3 is flat, 1 is the original |
+| `--voice` | `serena` by default, for both languages. `live --help` lists the others |
+
+- **Mute:** press Control-Option-Command-M in any app. Muted, it neither speaks nor translates.
+- **Menu bar item:** shows whether it is listening, translating, speaking or muted. It can also mute
+  or stop the translator.
+- **Names and terms:** `.venv/bin/signal-translator glossary` opens a list of terms to translate one
+  way, such as `Kowalski | Kovalsky = Ковальский`. Edits apply from the next sentence.
+- **Failures:** the translator restarts by itself. What is said meanwhile, about 10 seconds, is lost.
+
+### Who can call
+
+`--answer` answers every call that rings. According to its code, Signal does not ring for people or
+groups that the account has not accepted. So accept message requests only from people who may use
+the translator. Accepting a group lets every member ring it.
+
+It always answers without video. Keep Signal's window open; it can be behind others. A closed or
+minimised window and a locked screen are untested. A Signal update can break answering, because the
+helper finds Signal's buttons by their names in version 8.39.3.
+
+### Privacy
+
+- macOS blocks the translator and its translation server from every connection outside this Mac. It
+  checks this at start-up, and refuses to run otherwise. Signal itself still connects normally.
+- Conversations are never saved. Only timings and sound levels are printed, unless you use
+  `--show-text`.
+- The glossary stays in `~/Library/Application Support/signal-translator/`, outside this repository.
+
+### Known limits
+
+- When two people speak less than 0.7 s apart, both become one sentence, and part of it can be lost.
+- A reply waits until the translation before it has been spoken, so it can be late after a long
+  speech.
+- The Russian voice sometimes stresses the wrong syllable.
+- The translator ignores its own voice coming back from a speakerphone. A one or two word answer that
+  repeats the translation within about a second can be ignored too.
+
+## Setup
+
+You need a Mac with Apple silicon, [Homebrew](https://brew.sh), Xcode's command line tools
+(`xcode-select --install`), [LM Studio](https://lmstudio.ai) and a Signal account for the Mac, with
+its own phone number. It was built on an M5 Pro with 48 GB of memory. The translator uses about 23 GB
+of memory, and its models take about 28 GB of disk space.
+
+### 1. Audio devices
+
+    brew install blackhole-2ch blackhole-16ch
+
+Reboot. In **Audio MIDI Setup**, set both BlackHole devices to **48,000 Hz** and full volume. Keep
+the Mac's normal speakers as the system output, so that other sounds do not enter the call.
+
+### 2. Translator and models
+
+    brew install uv llama.cpp
+    git clone https://github.com/externalmemory/signal-translator
+    cd signal-translator
+    uv sync --group benchmark
+    .venv/bin/signal-translator benchmark download
+    lms get https://huggingface.co/tencent/Hy-MT3-30B-A3B-GGUF --gguf --select
+
+Choose `Q4_K_M` in the last step. Only the downloaded file is used: LM Studio does not have to run.
+If the file is somewhere else, give its path with `live --model-file`.
+
+### 3. Check the devices, with no call running
+
+    .venv/bin/signal-translator doctor
+    .venv/bin/signal-translator selftest
+
+Allow microphone access for your terminal when macOS asks, then run `selftest` again. Every line
+should say `PASS`.
+
+### 4. Signal
+
+1. Register the account on a phone, then link Signal Desktop on the Mac to it.
+2. In Signal Desktop's settings, under **Calls**, choose:
+   - Microphone: **BlackHole 2ch**
+   - Speakers: **BlackHole 16ch**
+3. Allow Signal microphone access when macOS asks.
+
+The two devices must be different. With one device, the translator would hear itself.
+
+### 5. Automatic answering
+
+    .venv/bin/signal-translator answer-setup
+
+This builds a small helper app that presses Signal's buttons. Turn on **Signal Auto-Answer** in
+System Settings > Privacy & Security > Accessibility, then run the command again: it should say
+`PASS`. If a new version of this repository changes the helper, repeat this step.
+
+## If something is wrong
+
+- **No translation:** look at the `Call sound` lines. If they say `silent`, or do not appear during a
+  call, no sound arrives: check the caller's microphone and Signal's speaker setting.
+- **The caller hears nothing:** check that the translator is not muted, and Signal's microphone
+  setting.
+- **Sound problems in a call:** `clips`, `play clips/en.wav`, `record` and `loopcheck clips/en.wav`
+  test each direction without translating. Get everyone's agreement before you use `record`, and
+  delete `recordings/` afterwards.
+
+## Development
+
+    uv run --group benchmark pytest
+
+The tests need no audio hardware or models. `benchmark` compares models on the scripts in
+`benchmark/clips.json`; see `benchmark --help`.
+
+It uses [GigaAM v4](https://huggingface.co/aystream/GigaAM-v4-e2e-rnnt-mlx) for speech recognition,
+[Hy-MT3 30B-A3B](https://huggingface.co/tencent/Hy-MT3-30B-A3B-GGUF) for translation,
+[Qwen3-TTS](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice) for speech, and Silero VAD
+to find pauses.
