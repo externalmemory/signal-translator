@@ -1,11 +1,10 @@
-// Answers Signal calls that involve a listed person, by pressing Signal's own buttons, and leaves
-// a group call once everyone else has gone. It never turns the camera on.
+// Answers every call that Signal lets ring, by pressing Signal's own buttons, and leaves a group
+// call once everyone else has gone. It never turns the camera on.
+// Signal itself rejects calls from people and groups that this account has not accepted.
 //
-// Arguments: the process id of the translator, the file listing callers, and a file that the
-// translator creates once it is ready. No call is answered before that.
+// Arguments: the process id of the translator, and a file that the translator creates
+// once it is ready. No call is answered before that.
 // It stops when the translator stops, so no call is answered without a translator.
-// It reads names only from the bar of a ringing call, and never prints them.
-// A group call's bar shows the group, the caller and up to two others: one listed name is enough.
 import AppKit
 import ApplicationServices
 
@@ -15,7 +14,6 @@ let signalID = "org.whispersystems.signal-desktop"
 let acceptClasses: Set = ["IncomingCallBar__button--accept-audio", "IncomingCallBar__button--accept-video-as-audio"]
 let countClass = "CallControls__Status--ParticipantCount"
 let leaveClass = "CallControls__JoinLeaveButton--hangup"
-let barButton = "IncomingCallBar__button"
 
 /// Decides when to leave a group call. `count` is the number of people in it, this Mac included.
 struct Company {
@@ -94,38 +92,6 @@ func labels(_ element: AXUIElement) -> [String] {
         + texts(element)
 }
 
-func clean(_ name: String) -> String {
-    // Signal wraps names in invisible marks that set the text direction.
-    let marks = CharacterSet(charactersIn: "\u{2066}\u{2067}\u{2068}\u{2069}\u{200E}\u{200F}\u{202A}\u{202B}\u{202C}")
-    let kept = String(String.UnicodeScalarView(name.unicodeScalars.filter { !marks.contains($0) }))
-    return kept.replacingOccurrences(of: "\u{00A0}", with: " ")
-        .trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
-}
-
-func callers(_ path: String) -> Set<String> {
-    let text = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
-    return Set(text.components(separatedBy: .newlines).map(clean).filter { !$0.isEmpty && !$0.hasPrefix("#") })
-}
-
-/// What the call bar says: the caller's name, and what kind of call it is. Nil if the bar cannot be
-/// told apart from the rest of the window, where chats would show other people's names.
-func barTexts(_ button: AXUIElement) -> [String]? {
-    var element = button
-    for _ in 0..<8 {
-        guard let above = value(element, kAXParentAttribute) else { return nil }
-        element = above as! AXUIElement
-        if role(element) == "AXWebArea" { return nil }
-        let (other, _) = search([element], limit: 200) {
-            role($0) == kAXButtonRole && !classes($0).contains { $0.hasPrefix(barButton) }
-        }
-        if other != nil { return nil }
-        let found = texts(element)
-        if found.count > 14 { return nil }
-        if !found.isEmpty { return found }
-    }
-    return nil
-}
-
 func signalApp() -> NSRunningApplication? {
     NSRunningApplication.runningApplications(withBundleIdentifier: signalID).first
 }
@@ -169,16 +135,16 @@ if arguments.contains("--ask") || arguments.contains("--check") {
         + "\(Int(Date().timeIntervalSince(start) * 1000)) ms")
     exit(0)
 }
-guard arguments.count == 4, let owner = pid_t(arguments[1]) else { say("BAD ARGUMENTS"); exit(4) }
+guard arguments.count == 3, let owner = pid_t(arguments[1]) else { say("BAD ARGUMENTS"); exit(4) }
 
 let activity = ProcessInfo.processInfo.beginActivity(
     options: .userInitiatedAllowingIdleSystemSleep, reason: "Waiting for calls")
-var pressed = Date.distantPast, left = Date.distantPast, refused = false, warned = false
+var pressed = Date.distantPast, left = Date.distantPast, warned = false
 var company = Company(), shown = 0
-say("Answering calls from \(callers(arguments[2]).count) listed callers.")
+say("Answering every call that Signal lets ring.")
 while kill(owner, 0) == 0 {
     Thread.sleep(forTimeInterval: 0.7)
-    if !FileManager.default.fileExists(atPath: arguments[3]) { continue }
+    if !FileManager.default.fileExists(atPath: arguments[2]) { continue }
     guard let app = signalApp() else {
         if !warned { say("WARNING: Signal is not running, so calls cannot be answered.") }
         warned = true
@@ -216,17 +182,8 @@ while kill(owner, 0) == 0 {
         company = Company()  // No call.
         shown = 0
     }
-    guard let button else { refused = false; continue }
+    guard let button else { continue }
     if Date().timeIntervalSince(pressed) < 3 { continue }
-    let bar = barTexts(button)
-    if callers(arguments[2]).isDisjoint(with: (bar ?? []).map(clean)) {
-        if !refused {
-            say(bar == nil ? "WARNING: Not answered: could not read the caller's name."
-                : "Not answered: the caller is not on the list.")
-        }
-        refused = true
-        continue
-    }
     pressed = Date()
     let result = AXUIElementPerformAction(button, kAXPressAction as CFString)
     company = Company(answered: true)

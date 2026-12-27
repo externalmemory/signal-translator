@@ -8,22 +8,11 @@ from signal_translator import answer
 
 @pytest.fixture
 def home(tmp_path, monkeypatch):
-    monkeypatch.setattr(answer, "CALLERS", tmp_path / "callers.txt")
     monkeypatch.setattr(answer, "APP", tmp_path / "helper.app")
     return tmp_path
 
 
-def test_nobody_is_answered_until_someone_is_listed(home):
-    assert answer.callers() == []
-    answer.CALLERS.write_text(answer.CALLERS_HELP + "\n# Off\n", "utf-8")
-    assert answer.callers() == []
-    with pytest.raises(ValueError, match="no callers listed"):
-        answer.start(1)
-
-
-def test_callers_are_read_one_per_line(home):
-    answer.CALLERS.write_text(answer.CALLERS_HELP + "  Анна Example \n\nSam Example\n", "utf-8")
-    assert answer.callers() == ["Анна Example", "Sam Example"]
+def test_a_missing_helper_is_not_started(home):
     with pytest.raises(ValueError, match="answer-setup"):
         answer.start(1)
 

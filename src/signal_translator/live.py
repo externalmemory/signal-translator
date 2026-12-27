@@ -341,7 +341,7 @@ def add_command(commands) -> None:
         help="share of the voice's rise and fall to keep, from 0 to 1 (0.5 is calm, 0.3 is flat)",
     )
     parser.add_argument(
-        "--answer", action="store_true", help="answer calls from the people in callers.txt"
+        "--answer", action="store_true", help="answer every call that Signal lets ring"
     )
     parser.add_argument("--model-file", default=MODEL_FILE)
     parser.add_argument(

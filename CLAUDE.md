@@ -10,6 +10,7 @@ Read `docs/plan.md` for the design and `docs/setup.md` for the Mac steps.
 - Never commit call audio or transcripts, and never write them to logs. Recording is only
   ever an explicit command.
 - `live` must stay unable to reach the internet, and must not print the conversation by default.
-- `live --answer` picks up calls for people in `callers.txt`, which stays out of the repo. Changing
+- `live --answer` picks up every call that Signal lets ring: Signal rejects people this account has
+  not accepted, so the owner dropped the caller list on 2026-12-27. Changing
   `answer.swift` makes the owner grant Accessibility access again, so change it rarely.
 - `uv run pytest` needs no audio hardware or models. `selftest` needs the Mac, with no call running.

@@ -11,20 +11,7 @@ from pathlib import Path
 SOURCE = Path(__file__).with_name("answer.swift")
 HOME = Path("~/Library/Application Support/signal-translator").expanduser()
 APP = HOME / "Signal Auto-Answer.app"
-CALLERS = HOME / "callers.txt"
 IDENTIFIER = "local.signal-translator.answer"
-CALLERS_HELP = """\
-# Calls from these people are answered automatically while the translator runs.
-# Group calls are answered if the group, the caller or another name shown is listed.
-# One name per line, exactly as Signal on this Mac shows it. Lines with # are ignored.
-"""
-
-
-def callers() -> list[str]:
-    if not CALLERS.exists():
-        return []
-    lines = (line.strip() for line in CALLERS.read_text("utf-8").splitlines())
-    return [line for line in lines if line and not line.startswith("#")]
 
 
 def build() -> bool:
@@ -95,11 +82,9 @@ def start(owner: int) -> Helper:
 
     Call this before going offline: a sandboxed program cannot pass arguments to an app it opens.
     """
-    if not callers():
-        raise ValueError(f"no callers listed: run `signal-translator answer-setup`, then edit {CALLERS}")
     if not APP.exists() or build():
         raise ValueError("the answering helper is new or changed: run `signal-translator answer-setup`")
-    helper = Helper.launch(str(owner), str(CALLERS), "{ready}")
+    helper = Helper.launch(str(owner), "{ready}")
     first = helper.first()
     if not first.startswith("Answering"):
         helper.close()
@@ -113,8 +98,6 @@ def answer_setup(_args) -> bool:
     if build():
         # The old build's access no longer works, but would hide the request for the new one.
         subprocess.run(["tccutil", "reset", "Accessibility", IDENTIFIER], capture_output=True)
-    if not CALLERS.exists():
-        CALLERS.write_text(CALLERS_HELP, "utf-8")
     helper = Helper.launch("--ask")
     result = helper.first()
     helper.close()
@@ -123,7 +106,6 @@ def answer_setup(_args) -> bool:
     if result == "NO PERMISSION":
         print("Turn on Signal Auto-Answer in System Settings > Privacy & Security > Accessibility,\n"
               "then run this again.")
-    print(f"{len(callers())} callers listed in {CALLERS}")
     return ready
 
 

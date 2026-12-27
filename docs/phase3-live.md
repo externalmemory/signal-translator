@@ -9,7 +9,7 @@ models from `benchmark download`. Wait for `Ready`, then answer the call. Ctrl-C
 
 | Option | Use |
 |---|---|
-| `--answer` | Answer calls from listed people, see below |
+| `--answer` | Answer every call that Signal lets ring, see below |
 | `--show-text` | Show the conversation on screen. It is never saved |
 | `--pause 1.0` | Wait longer before translating, if it cuts people off |
 | `--voice` | `serena` for both languages, unless changed to `aiden`, `ryan` or others |
@@ -20,25 +20,24 @@ models from `benchmark download`. Wait for `Ready`, then answer the call. Ctrl-C
     uv run --group benchmark signal-translator answer-setup
 
 This builds a small helper app and asks macOS to let it press Signal's buttons (System Settings >
-Privacy & Security > Accessibility). List callers in
-`~/Library/Application Support/signal-translator/callers.txt`, one per line, exactly as Signal
-shows them. Then start `live --answer`.
+Privacy & Security > Accessibility). Then start `live --answer`.
 
 - It answers only while the translator is ready, and stops with it.
-- One listed name is enough in a group call: the group, the caller, or one of the two other people
-  that Signal names. An unlisted person can therefore ring a group that includes a listed one.
+- It answers every call that rings. Signal 8.39.3 rejects calls from people this account has not
+  accepted, and ignores rings from groups it has not accepted (read in its code, not tested).
+- So accept message requests only from people who may use the translator. Accepting a group lets
+  every member ring it.
 - It always answers without video, so Signal does not ask for the camera.
 - It leaves a group call 10 s after everyone else has gone, or after 60 s if nobody joins.
 - Signal's window must be open, but can be behind others.
-- Names come from Signal profiles, which people choose themselves. Accept requests only from people
-  you know.
 - It finds the buttons by names in Signal 8.39.3's page, so a Signal update can break it.
 - macOS ties the access to one build. If `answer.swift` changes, run `answer-setup` and allow it
   again.
 
 Tested 2026-12-26: a one-to-one voice call and a group call of three, this Mac included, were
-answered. There was no camera request, and the Mac left the group call after the others.
-Not tested: a call from an unlisted person, a closed or minimised window, and a locked screen.
+answered. There was no camera request, and the Mac left the group call after the others. That build
+still had a list of allowed callers, removed on 2026-12-27.
+Not tested: a call from a person not accepted in Signal, a closed or minimised window, and a locked screen.
 
 ## How it protects the conversation
 
