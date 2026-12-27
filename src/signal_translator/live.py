@@ -214,7 +214,7 @@ class Live:
 
     def work(self) -> None:
         transcribe = engines.load_stt("gigaam")
-        speak = calm.calm(engines.load_tts("qwen-tts"), self.args.expression)
+        speak = calm.calm(engines.load_tts("qwen-tts"), self.args.expression, self.args.speed)
         self.server.wait()
         translator = engines.Translator("hy-mt3", self.server.url, glossary.Glossary().find)
         # The first run of each model is slow, so do it before the call needs it.
@@ -479,6 +479,9 @@ def add_command(commands) -> None:
     parser.add_argument(
         "--expression", type=calm.share, default=0.5,
         help="share of the voice's rise and fall to keep, from 0 to 1 (0.5 is calm, 0.3 is flat)",
+    )
+    parser.add_argument(
+        "--speed", type=calm.pace, default=1.25, help="how fast it speaks, from 0.8 to 1.6 (1 is the voice's own pace)"
     )
     parser.add_argument(
         "--answer", action="store_true", help="answer every call that Signal lets ring"

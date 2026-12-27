@@ -1,4 +1,7 @@
-"""Makes a voice less expressive, by reducing the rise and fall of its pitch as it is generated."""
+"""Makes a voice less expressive and faster, as it is generated.
+
+It reduces the rise and fall of the pitch. Speaking faster does not raise the pitch.
+"""
 
 import numpy as np
 
@@ -21,8 +24,9 @@ class Calm:
     not line up inside a vowel.
     """
 
-    def __init__(self, pitch: float, keep: float):
+    def __init__(self, pitch: float, keep: float, speed: float = 1.0):
         self.pitch, self.keep = pitch, keep
+        self.step = round(FRAME / speed)  # Samples made from each frame.
         self.sound = np.zeros(0)
         self.start = 0  # Frame up to which speech has been given out.
         self.seen: list[np.ndarray] = []  # Pitch of what has been given out.
@@ -52,17 +56,20 @@ class Calm:
         # The usual pitch stands in for the sentence's own until enough of it has been heard.
         heard = np.concatenate([*self.seen, pitch[begin:][voiced[begin:]]])
         middle = np.median(np.concatenate([heard, np.full(60, self.pitch)]))
+        if self.keep >= 1:
+            middle = self.pitch  # Leaves the pitch as it was.
         changed = pitch.copy()
         changed[voiced] = self.pitch * (pitch[voiced] / middle) ** self.keep
         shape = pyworld.cheaptrick(sound, pitch, times, RATE)
         breath = pyworld.d4c(sound, pitch, times, RATE)
-        made = pyworld.synthesize(changed, shape, breath, RATE)
-        out = made[begin * FRAME : len(sound) if last else end * FRAME].copy()
+        step = self.step
+        made = pyworld.synthesize(changed, shape, breath, RATE, step / RATE * 1000)
+        out = made[begin * step : len(sound) * step // FRAME if last else end * step].copy()
         if self.tail is not None:
             size = min(JOIN, len(out), len(self.tail))
             fade = np.linspace(0, 1, size)
             out[:size] = out[:size] * fade + self.tail[:size] * (1 - fade)
-        self.tail = made[end * FRAME : end * FRAME + JOIN]
+        self.tail = made[end * step : end * step + JOIN]
         self.seen.append(pitch[begin:end][voiced[begin:end]])
         self.start = offset + end
         return out.astype(np.float32)
@@ -82,6 +89,13 @@ class Calm:
         return best
 
 
+def pace(text: str) -> float:
+    value = float(text)
+    if not 0.8 <= value <= 1.6:
+        raise ValueError(text)
+    return value
+
+
 def share(text: str) -> float:
     value = float(text)
     if not 0 <= value <= 1:
@@ -89,14 +103,14 @@ def share(text: str) -> float:
     return value
 
 
-def calm(speak, keep: float):
+def calm(speak, keep: float, speed: float = 1.0):
     """Wraps the function from `engines.load_tts`. `keep` is the share of expression to keep."""
 
     def quieter(text: str, lang: str, voice: str):
-        if keep >= 1:
+        if keep >= 1 and speed == 1:
             yield from speak(text, lang, voice)
             return
-        change = Calm(PITCH[voice], keep)
+        change = Calm(PITCH[voice], keep, speed)
         for piece, rate in speak(text, lang, voice):
             if rate != RATE:
                 raise ValueError(f"expected speech at {RATE} Hz, got {rate}")

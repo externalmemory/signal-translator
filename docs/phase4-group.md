@@ -1,6 +1,6 @@
 # Phase 4: group hardening
 
-**Status: built and tested in simulation. Not yet tried in a real group call.**
+**Status: accepted by the owner on 2026-12-27**, after a group call of about 8 minutes.
 
 ## What was added
 
@@ -36,7 +36,17 @@
 - When people speak over an echo, the recogniser itself can lose words.
 - What people say while the translator restarts is lost. Loading takes about 10 s.
 
-## Test in a call
+## Group call, 2026-12-27
 
-Pass: three or more people, one on a speakerphone, and no translation translated back.
-Also press the mute shortcut once during the call.
+Three in the call, this Mac included, with one person on a speakerphone.
+
+- The translator never translated itself. The filter ignored two echoes.
+- 52 sentences: speech began after a median of 1.5 s, 90% within 3.9 s, longest 10.6 s. The longest
+  waits came after long speeches.
+- One sound of 2.2 s had no recognised words. Mute worked. No glitches.
+- The owner heard some feedback, manageable, possibly from Signal itself. Its cause is not known.
+- The owner asked for speech 1.25 times faster, now the default (`--speed`). The pitch stays the
+  same. Over 12 sentences word errors stayed at 0.8%, and speech was made fast enough to play
+  without gaps.
+
+Not tested: more than two other people, and long calls.

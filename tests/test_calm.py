@@ -24,9 +24,9 @@ def pitch(sound):
     return found[found > 0]
 
 
-def spoken(sound, keep=0.5, size=9600):
+def spoken(sound, keep=0.5, size=9600, speed=1.0):
     pieces = [(sound[at : at + size], RATE) for at in range(0, len(sound), size)]
-    return [made for made, _ in calm.calm(lambda *_: iter(pieces), keep)("", "en", "serena")]
+    return [made for made, _ in calm.calm(lambda *_: iter(pieces), keep, speed)("", "en", "serena")]
 
 
 def test_expression_is_halved_and_the_length_is_kept():
@@ -58,3 +58,12 @@ def test_full_expression_changes_nothing():
 @pytest.mark.parametrize("sound", [np.zeros(0, np.float32), np.zeros(50, np.float32), np.zeros(RATE, np.float32)])
 def test_silence_and_scraps_do_not_fail(sound):
     assert sum(map(len, spoken(sound))) == len(sound)
+
+
+@pytest.mark.parametrize("keep", [0.5, 1])
+def test_faster_speech_is_shorter_at_the_same_pitch(keep):
+    sound = voice(*[(200, 290)] * 6)
+    normal, fast = (np.concatenate(spoken(sound, keep, speed=speed)) for speed in (1, 1.25))
+    assert len(fast) == pytest.approx(len(sound) / 1.25, rel=0.01)
+    assert np.median(pitch(fast)) == pytest.approx(np.median(pitch(normal)), rel=0.03)
+    assert np.abs(np.diff(fast)).max() < 1.5 * np.abs(np.diff(sound)).max()

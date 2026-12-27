@@ -15,6 +15,7 @@ models from `benchmark download`. Wait for `Ready`, then answer the call. Ctrl-C
 | `--pause 1.0` | Wait longer before translating, if it cuts people off |
 | `--voice` | `serena` for both languages, unless changed to `aiden`, `ryan` or others |
 | `--expression` | Share of the voice's rise and fall to keep: `0.5` (calm) by default, `0.3` is flat, `1` is the original |
+| `--speed` | How fast it speaks: `1.25` by default, `1` is the voice's own pace |
 
 ## Answering by itself
 
