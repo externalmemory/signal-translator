@@ -5,7 +5,8 @@ own Signal account, waits for each pause, and speaks the translation back into t
 Speech recognition, translation and speech synthesis all run on the Mac itself.
 
 **Status: phase 3 of 5.** Live translation works in short real calls, in both
-directions. Still to do for this phase: a 30 minute call.
+directions, and in a small group call. It can answer calls from listed people by itself. Still to
+do for this phase: a 30 minute call.
 
 - [docs/setup.md](docs/setup.md): set up the Mac and run the phase 1 tests
 - [docs/phase3-live.md](docs/phase3-live.md): run the live translator
