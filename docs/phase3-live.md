@@ -36,7 +36,8 @@ Privacy & Security > Accessibility). Then start `live --answer`.
 
 Tested 2026-12-26: a one-to-one voice call and a group call of three, this Mac included, were
 answered. There was no camera request, and the Mac left the group call after the others. That build
-still had a list of allowed callers, removed on 2026-12-27.
+still had a list of allowed callers. Tested again on 2026-12-27 without the list: two one-to-one
+calls were answered. Group calls have not been repeated with this build.
 Not tested: a call from a person not accepted in Signal, a closed or minimised window, and a locked screen.
 
 ## How it protects the conversation
@@ -68,6 +69,7 @@ A second program played clips into Signal's speaker device and recorded Signal's
 | Several test calls | 41 | median 1.7 s, longest 25.5 s |
 | Answered by itself | 27 | median 1.4 s, longest 5.6 s |
 | Group of three | 2 English, 6 Russian | 1.1 to 1.7 s |
+| Two calls, no caller list | 2 Russian | 1.5 to 1.7 s |
 
 The long waits in the test calls came after long speeches: a reply waits until the translation
 before it has been spoken.
