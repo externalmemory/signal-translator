@@ -1,5 +1,7 @@
 import subprocess
 
+import pytest
+
 from signal_translator import keeper
 
 
@@ -31,3 +33,11 @@ def test_only_the_translation_server_is_ended(tmp_path):
     state.end_server()
     assert other.poll() is None and not state.server.exists()
     other.kill()
+
+
+def test_only_one_translator_runs(tmp_path):
+    lock = keeper.only_one(tmp_path / "lock")
+    with pytest.raises(RuntimeError, match="already running"):
+        keeper.only_one(tmp_path / "lock")
+    lock.close()
+    keeper.only_one(tmp_path / "lock").close()

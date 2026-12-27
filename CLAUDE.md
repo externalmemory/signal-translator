@@ -31,5 +31,7 @@ after commit db13335, and are in the git history.
   ran on without stopping. Asking the model for a flat tone made no reliable difference.
 - `live --answer` must start the helper before going offline: a sandboxed program cannot pass
   arguments to an app it opens.
+- The copy that runs at login is in `~/Library/Application Support/signal-translator/app`. To update
+  it: stop the translator, `git pull` and `uv sync --group benchmark` there, then open Signal Translator.
 - `uv run --group benchmark pytest` needs no audio hardware or models. `selftest` needs the Mac, with
   no call running.

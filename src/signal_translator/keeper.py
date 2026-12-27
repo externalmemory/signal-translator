@@ -3,6 +3,7 @@
 The translator runs as a second process, because a crash in a model can end a process at once.
 """
 
+import fcntl
 import os
 import shutil
 import signal
@@ -13,6 +14,8 @@ import threading
 import time
 from collections import deque
 from pathlib import Path
+
+from .answer import HOME
 
 FOLDER = "SIGNAL_TRANSLATOR_STATE"  # Shared by both processes. Its name marks the second one.
 MOST = 5  # Failures within WINDOW seconds, after which it gives up.
@@ -66,8 +69,21 @@ class State:
             os.kill(number, signal.SIGTERM)
 
 
+def only_one(path: Path):
+    """Two translators would both translate the same call. The lock ends with this process."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock = open(path, "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        lock.close()
+        raise RuntimeError("the translator is already running: stop it from the menu bar first") from None
+    return lock
+
+
 def run() -> bool:
     """Runs this same command in a second process, until it is told to stop."""
+    lock = only_one(HOME / "running.lock")
     folder = Path(tempfile.mkdtemp(prefix="signal-translator-"))
     state, stopping = State(folder), threading.Event()
     process: subprocess.Popen | None = None
@@ -100,3 +116,4 @@ def run() -> bool:
         return keep(start, stopping.wait) == 0
     finally:
         shutil.rmtree(folder, ignore_errors=True)
+        lock.close()

@@ -16,6 +16,8 @@ Once the Mac is [set up](#setup), run this from the repository folder:
 Wait for `Ready` (about 10 seconds), then call the Mac's Signal account. It answers, translates in
 both directions, and leaves a group call when everyone else has gone. Ctrl-C stops it.
 
+To run it without a terminal, and at every login, see [step 6](#6-start-at-login).
+
 For the best results, take turns, leave a gap after long sentences, and wear headphones. Tell
 people that a computer is translating.
 
@@ -115,6 +117,16 @@ The two devices must be different. With one device, the translator would hear it
 This builds a small helper app that presses Signal's buttons. Turn on **Signal Auto-Answer** in
 System Settings > Privacy & Security > Accessibility, then run the command again: it should say
 `PASS`. If a new version of this repository changes the helper, repeat this step.
+
+### 6. Start at login
+
+    .venv/bin/signal-translator login
+    open "$HOME/Applications/Signal Translator.app"
+
+Allow microphone access when macOS asks. From then on, the translator and Signal start when you log
+in, and calls are answered without a terminal. Stop it from the menu bar, and open **Signal
+Translator** to start it again. `login --off` turns this off. The log, with timings only, is
+`~/Library/Logs/signal-translator.log`. If you move this folder, repeat this step.
 
 ## If something is wrong
 
