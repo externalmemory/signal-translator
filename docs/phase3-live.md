@@ -9,10 +9,34 @@ models from `benchmark download`. Wait for `Ready`, then answer the call. Ctrl-C
 
 | Option | Use |
 |---|---|
+| `--answer` | Answer calls from listed people, see below |
 | `--show-text` | Show the conversation on screen. It is never saved |
 | `--pause 1.0` | Wait longer before translating, if it cuts people off |
 | `--voice` | `serena` for both languages, unless changed to `aiden`, `ryan` or others |
 | `--expression` | Share of the voice's rise and fall to keep: `0.5` (calm) by default, `0.3` is flat, `1` is the original |
+
+## Answering by itself
+
+    uv run --group benchmark signal-translator answer-setup
+
+This builds a small helper app and asks macOS to let it press Signal's buttons (System Settings >
+Privacy & Security > Accessibility). List callers in
+`~/Library/Application Support/signal-translator/callers.txt`, one per line, exactly as Signal
+shows them. Then start `live --answer`.
+
+- It answers only while the translator is ready, and stops with it.
+- One listed name is enough in a group call: the group, the caller, or one of the two other people
+  that Signal names. An unlisted person can therefore ring a group that includes a listed one.
+- It always answers without video, so Signal does not ask for the camera.
+- It leaves a group call 10 s after everyone else has gone, or after 60 s if nobody joins.
+- Signal's window must be open, but can be behind others.
+- Names come from Signal profiles, which people choose themselves. Accept requests only from people
+  you know.
+- It finds the buttons by names in Signal 8.39.3's page, so a Signal update can break it.
+- macOS ties the access to one build. If `answer.swift` changes, run `answer-setup` and allow it
+  again.
+
+Tested: a one-to-one voice call was answered. Group calls have not been tested yet.
 
 ## How it protects the conversation
 

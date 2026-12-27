@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import analysis, audio, calm, engines, scoring
+from . import analysis, answer, audio, calm, engines, scoring
 
 FRAME = 512  # Samples at 16 kHz: 32 ms, the size the pause detector needs.
 FRAME_SECONDS = FRAME / engines.STT_RATE
@@ -28,6 +28,7 @@ MODEL_FILE = "~/.lmstudio/models/tencent/Hy-MT3-30B-A3B-GGUF/Hy-MT3-30B-A3B-Q4_K
 OFFLINE_PROFILE = """(version 1)(allow default)(deny network-outbound)
 (allow network-outbound (remote ip "localhost:*"))(allow network-outbound (remote unix-socket))"""
 OFFLINE_MARK = "SIGNAL_TRANSLATOR_OFFLINE"
+ANSWER_FOLDER = "SIGNAL_TRANSLATOR_ANSWER"
 
 
 @dataclass
@@ -269,15 +270,24 @@ class Live:
         )
         with sink, source:  # The recorder opens last: see docs/phase1-results.md.
             self.last_audio = time.monotonic()
+            helper = answer.Helper(Path(os.environ[ANSWER_FOLDER])) if self.args.answer else None
+            if helper:
+                helper.lines()  # Already shown.
+                helper.allow()
             print("Ready. Translating until you press Ctrl-C.", flush=True)
             try:
                 while not self.stop.is_set():
                     time.sleep(0.1)
                     self.report()
+                    for line in helper.lines() if helper else ():
+                        print(line)
                     if time.monotonic() - self.last_audio > 3:
                         raise audio.AudioError("the call audio device stopped sending sound")
             except KeyboardInterrupt:
                 print("\nStopping.")
+            finally:
+                if helper:
+                    helper.close()  # The helper itself ends when this process does.
         print(f"{self.input_gaps} recording and {self.player.gaps} playback glitches")
 
 
@@ -301,6 +311,10 @@ def go_offline() -> None:
 
 def live(args) -> bool:
     """Translate a call as it happens."""
+    if args.answer and os.environ.get(OFFLINE_MARK) != "1":
+        # Going offline keeps the process id, so the helper still knows when this program ends.
+        os.environ[ANSWER_FOLDER] = str(answer.start(os.getpid()).folder)
+        sys.stdout.flush()
     go_offline()
     # Closing the terminal must also stop the translation server, which holds 19 GB.
     for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
@@ -325,6 +339,9 @@ def add_command(commands) -> None:
     parser.add_argument(
         "--expression", type=calm.share, default=0.5,
         help="share of the voice's rise and fall to keep, from 0 to 1 (0.5 is calm, 0.3 is flat)",
+    )
+    parser.add_argument(
+        "--answer", action="store_true", help="answer calls from the people in callers.txt"
     )
     parser.add_argument("--model-file", default=MODEL_FILE)
     parser.add_argument(
