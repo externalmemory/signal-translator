@@ -14,6 +14,7 @@ def test_login_is_set_up_once_and_can_be_turned_off(tmp_path, monkeypatch):
     assert startup.build(tmp_path / "moved")
     startup.login(SimpleNamespace(off=False))
     agent = plistlib.loads(startup.AGENT.read_bytes())
+    assert "--disable-backgrounding-occluded-windows" in agent["ProgramArguments"][2]
     assert agent["RunAtLoad"] and agent["ProgramArguments"][-1] == str(startup.APP)
     startup.login(SimpleNamespace(off=True))
     assert not startup.AGENT.exists()

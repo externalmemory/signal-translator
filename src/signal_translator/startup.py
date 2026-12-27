@@ -12,6 +12,12 @@ APP = Path("~/Applications/Signal Translator.app").expanduser()
 AGENT = Path("~/Library/LaunchAgents/local.signal-translator.plist").expanduser()
 LOG = Path("~/Library/Logs/signal-translator.log").expanduser()
 IDENTIFIER = "local.signal-translator"
+# Keeps Signal's window up to date while it is covered or the display is off, so that the answering
+# helper can find the button. Signal ignores the option if it is already running.
+START = (
+    "/usr/bin/open -g -b org.whispersystems.signal-desktop --args --disable-backgrounding-occluded-windows; "
+    '/usr/bin/open -g "$0"'
+)
 
 
 def build(program: Path) -> bool:
@@ -46,9 +52,11 @@ def login(args) -> bool:
         subprocess.run(["tccutil", "reset", "Microphone", IDENTIFIER], capture_output=True)
     AGENT.parent.mkdir(parents=True, exist_ok=True)
     AGENT.write_bytes(plistlib.dumps({
-        "Label": IDENTIFIER, "RunAtLoad": True, "ProgramArguments": ["/usr/bin/open", "-g", str(APP)],
+        "Label": IDENTIFIER, "RunAtLoad": True, "ProgramArguments": ["/bin/sh", "-c", START, str(APP)],
     }))
-    print(f"It starts at every login. To start it now, open {APP}\nIts log is {LOG}")
+    print(f"It starts at every login. To start it now, open {APP}\n"
+          "Turn off Signal's own setting to open at login, or it may start without the option it needs.\n"
+          f"Its log is {LOG}")
     return True
 
 

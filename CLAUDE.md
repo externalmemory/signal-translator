@@ -31,6 +31,9 @@ after commit db13335, and are in the git history.
   ran on without stopping. Asking the model for a flat tone made no reliable difference.
 - Signal opens its page to the answering helper only after 2 s without another request. Asking on
   every look, as it first did, put that off forever and left it blind after a restart.
+- Calls are not answered while the Mac is locked, even with Signal started with
+  `--disable-backgrounding-occluded-windows`. With that option they are with the display off and the
+  window covered. Not tried without it.
 - `live --answer` must start the helper before going offline: a sandboxed program cannot pass
   arguments to an app it opens.
 - The copy that runs at login is in `~/Library/Application Support/signal-translator/app`. To update

@@ -45,8 +45,9 @@ people that a computer is translating.
 groups that the account has not accepted. So accept message requests only from people who may use
 the translator. Accepting a group lets every member ring it.
 
-It always answers without video. Keep Signal's window open; it can be behind others. A closed or
-minimised window and a locked screen are untested. A Signal update can break answering, because the
+It always answers without video. Keep Signal's window open; it can be behind others, and
+the display can be off. **While the Mac is locked, calls ring but are not answered.** A closed or
+minimised window is untested. A Signal update can break answering, because the
 helper finds Signal's buttons by their names in version 8.39.3.
 
 ### Privacy
@@ -123,10 +124,16 @@ System Settings > Privacy & Security > Accessibility, then run the command again
     .venv/bin/signal-translator login
     open "$HOME/Applications/Signal Translator.app"
 
-Allow microphone access when macOS asks. From then on, the translator and Signal start when you log
+Allow microphone access when macOS asks. Turn off Signal's own setting to open at login: the login
+item starts Signal with an option that keeps its window up to date while hidden
+(`--disable-backgrounding-occluded-windows`). From then on, the translator and Signal start when you log
 in, and calls are answered without a terminal. Stop it from the menu bar, and open **Signal
 Translator** to start it again. `login --off` turns this off. The log, with timings only, is
 `~/Library/Logs/signal-translator.log`. If you move this folder, repeat this step.
+
+To answer calls at any hour, the Mac must stay unlocked: in System Settings > Lock Screen, set the
+password requirement to **Never**. Anyone who can reach the Mac can then use it, so do this only if it
+is somewhere private. After a restart, calls ring only once someone has logged in.
 
 ## If something is wrong
 
