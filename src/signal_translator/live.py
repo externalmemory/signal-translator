@@ -9,6 +9,7 @@ import os
 import queue
 import signal
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -18,10 +19,12 @@ from pathlib import Path
 
 import numpy as np
 
-from . import analysis, answer, audio, calm, engines, scoring
+from . import analysis, answer, audio, calm, echo, engines, glossary, keeper, scoring
+from . import panel as menu
 
 FRAME = 512  # Samples at 16 kHz: 32 ms, the size the pause detector needs.
 FRAME_SECONDS = FRAME / engines.STT_RATE
+LEAD_IN = 0.3  # Seconds kept from before the first word is noticed.
 RATIO = audio.RATE // engines.STT_RATE
 MODEL_FILE = "~/.lmstudio/models/tencent/Hy-MT3-30B-A3B-GGUF/Hy-MT3-30B-A3B-Q4_K_M.gguf"
 # Everything stays possible except network connections that leave this Mac.
@@ -29,6 +32,7 @@ OFFLINE_PROFILE = """(version 1)(allow default)(deny network-outbound)
 (allow network-outbound (remote ip "localhost:*"))(allow network-outbound (remote unix-socket))"""
 OFFLINE_MARK = "SIGNAL_TRANSLATOR_OFFLINE"
 ANSWER_FOLDER = "SIGNAL_TRANSLATOR_ANSWER"
+STUCK = 60  # Seconds one utterance may take before the translator counts as hung.
 
 
 @dataclass
@@ -37,6 +41,10 @@ class Utterance:
     ended: float  # When the speaker stopped, on the monotonic clock.
     started: float | None = field(default=None)  # When its translation began to play.
     direction: str = ""
+    began: float = 0.0  # When the speaker's first word sounded.
+    round: int = 0  # Muting starts a new round, and drops everything from the one before.
+    sound: list[np.ndarray] = field(default_factory=list)  # The translation, as it was played.
+    text: str | None = None  # What the recogniser makes of `sound`.
 
 
 class Segmenter:
@@ -45,7 +53,7 @@ class Segmenter:
     def __init__(self, pause: float = 0.7, longest: float = 25.0):
         self.pause_frames = round(pause / FRAME_SECONDS)
         self.longest_frames = round(longest / FRAME_SECONDS)
-        self.lead_in = deque(maxlen=round(0.3 / FRAME_SECONDS))
+        self.lead_in = deque(maxlen=round(LEAD_IN / FRAME_SECONDS))
         self.frames: list[np.ndarray] = []
         self.voiced = self.quiet = 0
 
@@ -120,9 +128,11 @@ class Player:
     def __init__(self):
         self.pieces: deque[tuple[np.ndarray, Utterance]] = deque()
         self.gaps = 0
+        self.round = 0  # Only utterances of this round are played.
 
     def add(self, samples: np.ndarray, utterance: Utterance) -> None:
         self.pieces.append((samples, utterance))
+        utterance.sound.append(samples)
 
     def fill(self, out, frames, _time, status) -> None:
         self.gaps += bool(status)
@@ -130,6 +140,9 @@ class Player:
         done = 0
         while done < frames and self.pieces:
             samples, utterance = self.pieces[0]
+            if utterance.round != self.round:
+                self.pieces.popleft()
+                continue
             if utterance.started is None:
                 utterance.started = time.monotonic()
             take = min(frames - done, len(samples))
@@ -142,8 +155,8 @@ class Player:
 
 
 class Live:
-    def __init__(self, args, server: engines.TranslationServer):
-        self.args, self.server = args, server
+    def __init__(self, args, server: engines.TranslationServer, panel: menu.Panel | None = None):
+        self.args, self.server, self.panel = args, server, panel
         self.raw: queue.Queue[tuple[np.ndarray, float]] = queue.Queue()
         self.utterances: queue.Queue[Utterance] = queue.Queue()
         self.player = Player()
@@ -152,6 +165,12 @@ class Live:
         self.ready = [threading.Event(), threading.Event()]
         self.failure: Exception | None = None
         self.last_audio = 0.0
+        self.recent: deque[Utterance] = deque(maxlen=8)  # Translations that could still echo.
+        self.muted = False
+        self.busy_since: float | None = None
+        self.last_delay = ""
+        self.sound_status = ""
+        self.state = keeper.State(Path(os.environ[keeper.FOLDER])) if keeper.FOLDER in os.environ else None
         self.input_gaps = 0
 
     def heard(self, data, _frames, _time, status) -> None:
@@ -180,9 +199,16 @@ class Live:
             chance = probability(frame)
             if status := meter.feed(frame, chance):
                 print(status)
+                self.sound_status = status
+            if self.muted:
+                segmenter.frames = []
+                continue
             samples = segmenter.feed(frame, chance)
             if samples is not None:
-                self.utterances.put(Utterance(samples, when - segmenter.quiet * FRAME_SECONDS))
+                self.utterances.put(Utterance(
+                    samples, when - segmenter.quiet * FRAME_SECONDS, round=self.player.round,
+                    began=when - len(samples) / engines.STT_RATE + LEAD_IN,
+                ))
                 if self.utterances.qsize() > 1:
                     print(f"{self.utterances.qsize()} utterances are waiting")
 
@@ -190,7 +216,7 @@ class Live:
         transcribe = engines.load_stt("gigaam")
         speak = calm.calm(engines.load_tts("qwen-tts"), self.args.expression)
         self.server.wait()
-        translator = engines.Translator("hy-mt3", self.server.url)
+        translator = engines.Translator("hy-mt3", self.server.url, glossary.Glossary().find)
         # The first run of each model is slow, so do it before the call needs it.
         transcribe(np.random.default_rng(0).normal(0, 0.01, 32_000).astype(np.float32))
         for lang, text in (("en", "Good morning."), ("ru", "Доброе утро.")):
@@ -203,20 +229,32 @@ class Live:
                 utterance = self.utterances.get(timeout=0.2)
             except queue.Empty:
                 continue
+            if utterance.round != self.player.round:
+                continue
             try:
+                self.busy_since = time.monotonic()
                 self.interpret(utterance, transcribe, translator, speak)
                 failures = 0
             except Exception as error:  # Losing one sentence is better than losing the call.
                 failures += 1
+                self.server.check()
                 print(f"NOT TRANSLATED: {type(error).__name__}. Please ask them to repeat it.")
                 if failures == 3:
                     raise
+            finally:
+                self.busy_since = None
 
     def interpret(self, utterance: Utterance, transcribe, translator, speak) -> None:
         text = transcribe(utterance.audio)
         seconds = len(utterance.audio) / engines.STT_RATE
         if not scoring.normalise(text):
             print(f"No words recognised in {seconds:.1f} s of sound")
+            return
+        text, echoed = self.without_echo(text, utterance, transcribe)
+        if echoed:
+            print(f"Ignored an echo of the translation in {seconds:.1f} s of sound"
+                  + (", and translated the rest" if text else ""))
+        if not text:
             return
         source = scoring.language(text)
         target = "ru" if source == "en" else "en"
@@ -235,11 +273,62 @@ class Live:
         for samples in held:
             self.player.add(samples, utterance)
         self.spoken.append(utterance)
+        self.recent.append(utterance)
+
+    def without_echo(self, text: str, utterance: Utterance, transcribe) -> tuple[str, bool]:
+        """Takes out the translator's own speech, if a speakerphone sent it back."""
+        echoed = False
+        for played in list(self.recent):
+            if played.started is None or not played.sound or not text:
+                continue
+            length = sum(map(len, played.sound)) / audio.RATE
+            if utterance.began > played.started + length + 3:
+                self.recent.remove(played)
+                continue
+            if utterance.ended < played.started:
+                continue
+            if played.text is None:
+                # Compare with what the recogniser hears, so that it writes numbers the same way.
+                played.text = transcribe(Resampler(down=RATIO)(np.concatenate(played.sound)))
+            rest = echo.remove(
+                echo.Speech(text, utterance.began, utterance.ended - utterance.began),
+                echo.Speech(played.text, played.started, length),
+            )
+            if rest is not None:
+                text, echoed = rest, True
+        return text, echoed
+
+    def mute(self, on: bool) -> None:
+        """Muted, it neither speaks nor translates, and forgets what was waiting."""
+        self.muted = on
+        self.player.round += 1
+        if self.state:
+            self.state.set_muted(on)
+        print("Muted: nothing is translated." if on else "Unmuted.")
+
+    def status(self) -> tuple[str, ...]:
+        """For the menu bar: a symbol, a title and details. Never what anyone said."""
+        waiting = self.utterances.qsize()
+        details = [text for text in (self.last_delay, self.sound_status) if text]
+        if waiting:
+            details.append(f"{waiting} waiting")
+        if self.muted:
+            return ("mic.slash.fill", "Muted", *details)
+        if self.player.pieces:
+            return ("speaker.wave.2.fill", "Speaking", *details)
+        if self.busy_since:
+            return ("ellipsis.bubble", "Translating", *details)
+        return ("ear", "Listening", *details)
 
     def report(self) -> None:
-        while self.spoken and self.spoken[0].started is not None:
+        while self.spoken and (
+            self.spoken[0].started is not None or self.spoken[0].round != self.player.round
+        ):
             done = self.spoken.popleft()
-            print(f"{done.direction}: spoken {done.started - done.ended:.1f} s after it ended")
+            if done.started is not None:
+                delay = f"spoken {done.started - done.ended:.1f} s after it ended"
+                print(f"{done.direction}: {delay}")
+                self.last_delay = f"Last translation {delay}"
 
     def run(self) -> bool:
         threads = [
@@ -259,6 +348,15 @@ class Live:
             raise RuntimeError(f"the translator stopped: {self.failure}") from self.failure
         return True
 
+    def check(self) -> None:
+        if time.monotonic() - self.last_audio > 3:
+            raise audio.AudioError("the call audio device stopped sending sound")
+        if self.server:
+            self.server.check()
+        busy = self.busy_since
+        if busy and time.monotonic() - busy > STUCK:
+            raise RuntimeError(f"one sentence took over {STUCK} s")
+
     def call(self) -> None:
         source = audio.sd.InputStream(
             device=audio.find_device(audio.CALL_AUDIO), samplerate=audio.RATE, channels=2,
@@ -274,6 +372,10 @@ class Live:
             if helper:
                 helper.lines()  # Already shown.
                 helper.allow()
+            if self.state:
+                self.state.ready.touch()
+                if self.state.muted.exists():
+                    self.mute(True)
             print("Ready. Translating until you press Ctrl-C.", flush=True)
             try:
                 while not self.stop.is_set():
@@ -281,8 +383,16 @@ class Live:
                     self.report()
                     for line in helper.lines() if helper else ():
                         print(line)
-                    if time.monotonic() - self.last_audio > 3:
-                        raise audio.AudioError("the call audio device stopped sending sound")
+                    for choice in self.panel.chosen() if self.panel else ():
+                        if choice == "mute":
+                            self.mute(not self.muted)
+                        elif choice == "stop":
+                            raise KeyboardInterrupt
+                        elif choice != "ready":
+                            print(f"Menu bar item: {choice}")
+                    if self.panel:
+                        self.panel.show(*self.status())
+                    self.check()
             except KeyboardInterrupt:
                 print("\nStopping.")
             finally:
@@ -311,22 +421,52 @@ def go_offline() -> None:
 
 def live(args) -> bool:
     """Translate a call as it happens."""
-    if args.answer and os.environ.get(OFFLINE_MARK) != "1":
+    if keeper.FOLDER not in os.environ:
+        return keeper.run()  # This function then runs in a second process.
+    if os.environ.get(OFFLINE_MARK) != "1":
         # Going offline keeps the process id, so the helper still knows when this program ends.
-        os.environ[ANSWER_FOLDER] = str(answer.start(os.getpid()).folder)
+        if args.answer:
+            os.environ[ANSWER_FOLDER] = str(answer.start(os.getpid()).folder)
+        try:
+            menu.build()
+        except (OSError, subprocess.SubprocessError):
+            pass  # Reported below.
         sys.stdout.flush()
     go_offline()
+    threading.Thread(target=end_with_parent, args=(os.getppid(),), daemon=True).start()
     # Closing the terminal must also stop the translation server, which holds 19 GB.
     for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(number, signal.default_int_handler)
     print("Loading the models...", flush=True)
-    server = engines.TranslationServer(Path(args.model_file).expanduser())
+    panel = server = None
+    code = 0
     try:
-        return Live(args, server).run()
+        panel = menu.open_panel()
+        server = engines.TranslationServer(Path(args.model_file).expanduser())
+        keeper.State(Path(os.environ[keeper.FOLDER])).server.write_text(str(server.pid))
+        Live(args, server, panel).run()
     except KeyboardInterrupt:
-        return True
+        pass
+    except Exception as error:
+        print(f"FAIL  {error}")
+        code = 1
     finally:
-        server.close()
+        if server:
+            server.close()
+        if panel:
+            panel.close()
+    if code:
+        # A hung model would keep a normal exit waiting.
+        sys.stdout.flush()
+        os._exit(code)
+    return True
+
+
+def end_with_parent(parent: int) -> None:
+    """Stops this process if the one that watches over it was killed."""
+    while os.getppid() == parent:
+        time.sleep(1)
+    os.kill(os.getpid(), signal.SIGINT)
 
 
 def add_command(commands) -> None:

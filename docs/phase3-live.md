@@ -1,6 +1,7 @@
 # Phase 3: live translation
 
-**Status: works in short calls. The 30 minute test is still to do.**
+**Status: accepted by the owner on 2026-12-27**, after a call of about 7 minutes. The planned 30
+minute call was not made, so longer running is untested.
 
     uv run --group benchmark signal-translator live
 
@@ -70,10 +71,13 @@ A second program played clips into Signal's speaker device and recorded Signal's
 | Answered by itself | 27 | median 1.4 s, longest 5.6 s |
 | Group of three | 2 English, 6 Russian | 1.1 to 1.7 s |
 | Two calls, no caller list | 2 Russian | 1.5 to 1.7 s |
+| About 7 minutes | 9 English, 10 Russian | 1.5 to 2.8 s, no growing delay |
 
 The long waits in the test calls came after long speeches: a reply waits until the translation
 before it has been spoken.
 
+- In the 7 minute call, two sounds of 2.0 and 7.8 s had no recognised words. The second is long
+  enough to be a lost sentence.
 - The owner reported that translation works in both directions. No glitches or failed sentences.
 - One more call reached the translator as silence, because the caller used the wrong headset. Sound
   levels are now printed every 10 s during a call, to show this.
@@ -94,7 +98,7 @@ before it has been spoken.
 
 - If one person starts within 0.7 s of another, both become one utterance. When they speak
   different languages, part of it can be lost, and only one language is translated.
-- There is no echo filter, so a loud speakerphone can feed a translation back in.
+- The echo filter came in phase 4: see [phase4-group.md](phase4-group.md).
 
 ## Test in a call
 
@@ -102,6 +106,5 @@ Pass: 30 minutes with no crash, growing delay or lost utterance, one speaker per
 
 1. Quit other apps that hold large models.
 2. Start `live`, wait for `Ready`, and answer the call on the Mac.
-3. Everyone wears headphones. There is no echo filter until phase 4, so a loud speakerphone could
-   make the translator translate itself.
+3. Everyone wears headphones.
 4. Record the result here: timings, `NOT TRANSLATED` lines, sentences cut off, wrong stress.

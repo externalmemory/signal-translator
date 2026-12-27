@@ -133,6 +133,14 @@ class TranslationServer:
                 time.sleep(0.2)
         raise RuntimeError("the translation model took too long to load")
 
+    @property
+    def pid(self) -> int:
+        return self._process.pid
+
+    def check(self) -> None:
+        if self._process.poll() is not None:
+            raise RuntimeError("the translation server stopped")
+
     def close(self) -> None:
         self._process.terminate()
         try:
@@ -144,9 +152,11 @@ class TranslationServer:
 class Translator:
     """A translation model served on this Mac, by LM Studio or llama.cpp."""
 
-    def __init__(self, model: str, server: str):
+    def __init__(self, model: str, server: str, terms=None):
+        """`terms` finds the glossary entries for (text, target language)."""
         if urlparse(server).hostname not in ("127.0.0.1", "localhost", "::1"):
             raise ValueError("The translation server must be on this Mac.")
+        self.terms = terms or (lambda _text, _target: [])
         self.model, self.url = model, server.rstrip("/") + "/v1/chat/completions"
 
     def for_speech(self, text: str, target: str) -> str:
@@ -155,7 +165,7 @@ class Translator:
             return self(text, target)[0]
         if re.search(r"\d", text):
             text = self._ask(
-                f"[Source Text]\n{text}\n\n[Translation Tasks]\n"
+                f"{self._reference(text, target)}[Source Text]\n{text}\n\n[Translation Tasks]\n"
                 "1. Write every number, date and time in words, never in digits.\n"
                 "2. Translate the [Source Text] into Russian. Only output the translated result "
                 "without any additional explanation."
@@ -173,9 +183,14 @@ class Translator:
     def __call__(self, text: str, target: str) -> tuple[str, float, float]:
         """Returns the translation, seconds to the first word and seconds in total."""
         return self._ask(
-            f"Translate the following text into {LANGUAGES[target]}. Note that you should only "
+            f"{self._reference(text, target)}Translate the following text into {LANGUAGES[target]}. Note that you should only "
             f"output the translated result without any additional explanation:\n\n{text}"
         )
+
+    def _reference(self, text: str, target: str) -> str:
+        """The makers' own wording for a glossary."""
+        lines = [f"{source} translates to {result}" for source, result in self.terms(text, target)]
+        return "\n".join(["Reference the following translations:", *lines, "", ""]) if lines else ""
 
     def _ask(self, prompt: str) -> tuple[str, float, float]:
         body = {

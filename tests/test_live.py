@@ -98,3 +98,47 @@ def test_unrecognised_sound_is_reported_and_not_spoken(capsys):
     assert run(app, " ... ") == []
     assert "No words recognised" in capsys.readouterr().out
     assert not app.player.pieces
+
+
+def test_an_echo_of_the_translation_is_not_translated_again(capsys):
+    pytest.importorskip("scipy")
+    app = interpreter()
+    run(app, "Доброе утро, коллеги", "Good morning, dear colleagues")
+    played = app.recent[0]
+    played.sound, played.started, played.text = [np.ones(96_000)], 100.0, "Good morning dear colleagues"
+    app.player.pieces.clear()
+    translator = SimpleNamespace(for_speech=lambda *_: pytest.fail("translated an echo"))
+    back = Utterance(np.zeros(32_000), 102.5, began=100.5)
+    app.interpret(back, lambda _: "Good morning, dear colleagues.", translator, None)
+    assert "Ignored an echo" in capsys.readouterr().out
+    assert not app.player.pieces
+
+
+def test_muting_drops_what_was_waiting_and_survives_a_restart(tmp_path, monkeypatch):
+    pytest.importorskip("scipy")
+    monkeypatch.setenv("SIGNAL_TRANSLATOR_STATE", str(tmp_path))
+    app = interpreter()
+    old = Utterance(np.zeros(1), 0)
+    app.player.add(np.ones(4), old)
+    app.mute(True)
+    assert app.status()[1] == "Muted" and app.state.muted.exists()
+    out = np.ones((4, 2))
+    app.player.fill(out, 4, None, None)
+    assert not out.any() and old.started is None
+    app.mute(False)
+    assert not app.state.muted.exists()
+    app.player.add(np.ones(4), Utterance(np.zeros(1), 0, round=app.player.round))
+    app.player.fill(out, 4, None, None)
+    assert out.all()
+
+
+def test_a_hung_sentence_and_a_silent_device_are_failures():
+    app = interpreter()
+    app.last_audio = live.time.monotonic()
+    app.check()
+    app.busy_since = app.last_audio - live.STUCK - 1
+    with pytest.raises(RuntimeError, match="one sentence"):
+        app.check()
+    app.last_audio -= 10
+    with pytest.raises(live.audio.AudioError):
+        app.check()
