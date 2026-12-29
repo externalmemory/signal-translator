@@ -1,8 +1,8 @@
 // Draws what the translator is doing, and sends the picture to OBS's virtual camera, which Signal uses
 // as its camera. OBS must be installed, but need not be open.
 //
-// From top to bottom: a picture of a parrot, a row of volume lights, and the words of the translation as
-// they are spoken. While there are no words, a spinner shows that it is translating, and a crossed-out
+// A picture of a parrot is on the left, the words of the translation as they are spoken are on the right,
+// and a row of volume lights is below. While there are no words, a spinner shows that it is translating, and a crossed-out
 // microphone that it is muted. Apart from the translation and the number waiting, it shows no text.
 //
 // It reads one line per change, separated by tabs: "listening", "thinking" or "muted", how many lights
@@ -14,13 +14,16 @@ import CoreMediaIO
 
 let cameraName = "OBS Virtual Camera"
 let rate = 30.0
-// The drawing is laid out for a picture 720 high, and scaled to what the camera takes.
-let height: CGFloat = 720, letters: CGFloat = 78
-let widest: CGFloat = 330  // What an upright phone still shows if it crops the picture to fill the screen.
+// The drawing is laid out for a picture 720 high, and scaled to what the camera takes. Signal sends only
+// the middle 960 of its width. An upright phone shows all of that between black bars, so the background is
+// black too. A phone on its side can fill its screen, and then shows only the middle 430 of the height. A
+// square tile shows the middle 720 of the width. So everything stays inside 720 by 430.
+let height: CGFloat = 720, letters: CGFloat = 104
+let widest: CGFloat = 470  // Room for one word.
 let current = NSColor(red: 1, green: 0.84, blue: 0.1, alpha: 1)
-let parrot = CGRect(x: -100, y: 470, width: 200, height: 200)  // From the middle of the picture.
-let lights = 12, lightsAt: CGFloat = 418, light = CGSize(width: 19, height: 24), lightGap: CGFloat = 5
-let wordsAt: CGFloat = 262  // The middle of the words, the spinner and the microphone.
+let parrot = CGRect(x: -350, y: 285, width: 200, height: 200)  // From the middle of the picture.
+let lights = 12, lightsAt: CGFloat = 164, light = CGSize(width: 48, height: 24), lightGap: CGFloat = 11
+let words = CGPoint(x: 115, y: 385)  // The middle of the words, the spinner and the microphone.
 
 struct Screen: Equatable {
     var mood = "listening", lit = 0, waiting = 0, count = 0, words: [String] = []
@@ -65,7 +68,7 @@ func draw(_ screen: Screen, age: Double, turn: Double, in context: CGContext, wi
     let scale = CGFloat(pixels) / height
     context.saveGState()
     context.scaleBy(x: scale, y: scale)
-    context.setFillColor(CGColor(red: 0.07, green: 0.09, blue: 0.13, alpha: 1))
+    context.setFillColor(CGColor(gray: 0, alpha: 1))
     context.fill(CGRect(x: 0, y: 0, width: CGFloat(width) / scale, height: height))
     context.translateBy(x: CGFloat(width) / scale / 2, y: 0)
     NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
@@ -114,7 +117,7 @@ func drawMicrophone(in context: CGContext) {
         .applying(.init(paletteColors: [NSColor(red: 1, green: 0.35, blue: 0.32, alpha: 1)]))
     guard let icon = NSImage(systemSymbolName: "mic.slash.fill", accessibilityDescription: nil)?
         .withSymbolConfiguration(look) else { return }
-    icon.draw(in: CGRect(x: -icon.size.width / 2, y: wordsAt - icon.size.height / 2,
+    icon.draw(in: CGRect(x: words.x - icon.size.width / 2, y: words.y - icon.size.height / 2,
                          width: icon.size.width, height: icon.size.height))
 }
 
@@ -124,7 +127,7 @@ func drawSpinner(_ turn: Double, in context: CGContext) {
     for i in 0..<spokes {
         let behind = (bright - i + spokes) % spokes
         context.saveGState()
-        context.translateBy(x: 0, y: wordsAt)
+        context.translateBy(x: words.x, y: words.y)
         context.rotate(by: -2 * .pi * CGFloat(i) / CGFloat(spokes))
         context.setFillColor(CGColor(gray: 1, alpha: max(0.18, 1 - 0.14 * CGFloat(behind))))
         context.addPath(CGPath(roundedRect: CGRect(x: -7, y: 24, width: 14, height: 34),
@@ -136,7 +139,7 @@ func drawSpinner(_ turn: Double, in context: CGContext) {
 
 func drawWords(_ screen: Screen, age: Double, in context: CGContext) {
     let sizes = screen.words.map { min(letters, letters * widest / styled($0, letters, .white).size().width) }
-    var y = wordsAt + sizes.reduce(0, +) * 1.08 / 2
+    var y = words.y + sizes.reduce(0, +) * 1.08 / 2
     for (i, word) in screen.words.enumerated() {
         y -= sizes[i] * 1.08
         if i >= screen.count { continue }
@@ -146,7 +149,7 @@ func drawWords(_ screen: Screen, age: Double, in context: CGContext) {
         let edge = styled(word, sizes[i] * 0.94, .black)
         edge.addAttributes([.strokeColor: NSColor.black, .strokeWidth: 14], range: NSRange(location: 0, length: edge.length))
         context.saveGState()
-        context.translateBy(x: 0, y: y + sizes[i] / 2)
+        context.translateBy(x: words.x, y: y + sizes[i] / 2)
         context.scaleBy(x: grow, y: grow)
         for part in [edge, text] { part.draw(at: NSPoint(x: -size.width / 2, y: -size.height / 2)) }
         context.restoreGState()

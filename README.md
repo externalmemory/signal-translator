@@ -49,8 +49,8 @@ people that a computer is translating.
 
 ### Captions
 
-With [OBS set up](#7-captions), Signal's video shows what the translator is doing: a parrot, and below
-it the words of each translation as they are spoken. Volume lights turn green while anyone speaks,
+With [OBS set up](#7-captions), Signal's video shows what the translator is doing: a parrot, and next
+to it the words of each translation as they are spoken. Volume lights turn green while anyone speaks,
 the translator included. A spinner means that it is translating, "+2" that two more sentences are
 waiting, and a crossed-out microphone that it is muted.
 

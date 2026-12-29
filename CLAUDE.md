@@ -47,6 +47,8 @@ up in a real call yet.
   it: stop the translator, `git pull` and `uv sync --group benchmark` there, then open Signal Translator.
 - `captions.py` times words by running GigaAM on the speech made so far, and `captions.swift` draws them
   and feeds OBS's virtual camera directly. `pyvirtualcam` does this too, but its licence is GPL.
+- Signal cuts the camera picture to 4:3 (seen as 1440x1080 in its log), and phones cut it further. Keep
+  everything in `captions.swift` inside the area described there. OBS's camera is always 1920x1080.
 - The limits for asking to repeat (`SORRY_...` in `live.py`) were set on synthetic voices and noise. The log
   gives the figures of each unclear sentence, without its words, to tune them on real calls.
 - `uv run --group benchmark pytest` needs no audio hardware or models. `selftest` needs the Mac, with
