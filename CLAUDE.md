@@ -6,7 +6,8 @@ after commit db13335, and are in the git history. Captions were added on 2026-12
 worked in a real one-to-one call that day, as did the parrot screen and
 its side-by-side layout. The request to repeat came up once in a
 real call: 2.9 s of speech, 69% sure of the words, just under the limit of 70%. Chat translation was added the same
-day: a message sent during a call was answered after it.
+day: a message sent during a call was answered after it, and calls and chat both worked after a restart of the
+Mac. At that login Signal was already open without the channel, and `host.py` restarted it as intended.
 
 ## Rules
 

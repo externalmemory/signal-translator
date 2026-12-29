@@ -80,8 +80,8 @@ Very short slang is sometimes translated wrongly. The glossary applies.
 A program of its own starts Signal and stays connected to it: if you quit that program, Signal quits too.
 If you quit Signal and open it again, Signal restarts once after about 10 seconds. A Signal update can break
 chat translation, because it uses Signal's internal functions of version 8.39.3. Calls then still work.
-Tested with a few real messages, one of them sent during a call. Groups and disappearing messages are
-untested.
+Tested with a few real messages, one of them sent during a call, and after restarting the Mac. Groups
+and disappearing messages are untested.
 
 ### Who can call
 
