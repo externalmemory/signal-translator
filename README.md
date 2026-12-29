@@ -30,7 +30,7 @@ people that a computer is translating.
 | `--pause 1.0` | Wait longer before translating, if it cuts people off. The default is 0.7 s |
 | `--speed 1` | How fast it speaks: 1.25 by default, 1 is the voice's own pace |
 | `--expression 0.3` | How lively it sounds: 0.5 (calm) by default, 0.3 is flat, 1 is the original |
-| `--voice` | `serena` by default, for both languages. `live --help` lists the others |
+| `--voice` | `aiden` by default, for both languages. `live --help` lists the others |
 
 - **Mute:** press Control-Option-Command-M in any app. Muted, it neither speaks nor translates.
 - **Menu bar item:** shows whether it is listening, translating, speaking or muted. It can also mute

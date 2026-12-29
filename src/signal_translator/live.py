@@ -474,7 +474,7 @@ def add_command(commands) -> None:
     parser.set_defaults(run=live)
     parser.add_argument("--pause", type=float, default=0.7, help="seconds of silence to wait for")
     parser.add_argument(
-        "--voice", default="serena", choices=sorted(calm.PITCH), help="used for both languages"
+        "--voice", default="aiden", choices=sorted(calm.PITCH), help="used for both languages"
     )
     parser.add_argument(
         "--expression", type=calm.share, default=0.5,

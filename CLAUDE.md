@@ -15,7 +15,7 @@ after commit db13335, and are in the git history.
 
 ## Decided by the owner
 
-- Translate after each pause. One voice for both languages: Serena, calm, 1.25 times speed.
+- Translate after each pause. One voice for both languages: Aiden, calm, 1.25 times speed.
 - Answer every call that Signal lets ring, without a list of callers: Signal rejects people this
   account has not accepted, and displayed names are easy to copy.
 - Prefer models with open licences. That ruled out TranslateGemma, and Silero for the Russian voice.
