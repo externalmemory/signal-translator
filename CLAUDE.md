@@ -43,7 +43,8 @@ its side-by-side layout. The request to repeat has not come up in a real call ye
 - With the display asleep and no lock, a call rang for 22 s on 2026-12-29 and was not answered. One earlier
   call with the display off was, for unknown reasons. So `answer.Bell` watches Signal's `app.log` for a
   ringing call and wakes the display with `caffeinate -u`. The log lines it looks for are from Signal 8.39.3.
-  It worked in a real call that day: answered 0.4 s after the ring, but the display had been off for only 28 s.
+  It worked in two real calls that day: answered 0.4 s after the ring with the display off for 28 s, and
+  0.7 s after it with the display off for 71 minutes. Group calls are untested with the display off.
 - `live --answer` must start the helper before going offline: a sandboxed program cannot pass
   arguments to an app it opens.
 - The copy that runs at login is in `~/Library/Application Support/signal-translator/app`. To update

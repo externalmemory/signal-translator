@@ -72,7 +72,7 @@ the translator. Accepting a group lets every member ring it.
 
 Keep Signal's window open; it can be behind others. The display can sleep: Signal's window cannot be used
 then, so the translator watches Signal's log for a ringing call and wakes the display to answer it. This
-worked in a real call, with the display off for half a minute. Longer is untested. **While the Mac is locked, calls ring but are not answered.** A closed or
+worked in real one-to-one calls, once after the display had been off for 71 minutes. **While the Mac is locked, calls ring but are not answered.** A closed or
 minimised window is untested. A Signal update can break answering, because the
 helper finds Signal's buttons by their names in version 8.39.3.
 
