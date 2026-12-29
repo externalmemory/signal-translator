@@ -38,20 +38,25 @@ people that a computer is translating.
   or stop the translator, and turn captions on or off.
 - **Names and terms:** `.venv/bin/signal-translator glossary` opens a list of terms to translate one
   way, such as `Kowalski | Kovalsky = Ковальский`. Edits apply from the next sentence.
+- **Unclear speech:** if someone spoke but the words could not be made out, it asks them to repeat, in
+  both languages. It errs on the side of not asking, so some misheard sentences are still translated.
 - **Failures:** the translator restarts by itself. What is said meanwhile, about 10 seconds, is lost.
 
 ### Captions
 
-With [OBS set up](#7-captions), the words of each translation appear in Signal's video as they are
-spoken. The Mac answers without video, then turns Signal's camera on by itself, so callers see video
+With [OBS set up](#7-captions), Signal's video shows what the translator is doing: a parrot, and below
+it the words of each translation as they are spoken. Volume lights turn green while anyone speaks,
+the translator included. A spinner means that it is translating, "+2" that two more sentences are
+waiting, and a crossed-out microphone that it is muted.
+ The Mac answers without video, then turns Signal's camera on by itself, so callers see video
 even in a voice call. If you turn the camera off in Signal, it stays off for that call.
 
 The camera is turned on only while OBS's virtual camera is the only one connected, so that it can
 never show the room. Unplug any webcam. If you answer by hand, turn the camera on by hand too.
 If captions fail, the log says why and the voice carries on.
 
-Tested in a real one-to-one call. Live captions in a group call, where the picture is smaller, are
-untested.
+The words were tested in a real one-to-one call, the parrot and symbols only in a simulated one. Group
+calls, where the picture is smaller, are untested.
 
 ### Who can call
 
@@ -187,4 +192,4 @@ The tests need no audio hardware or models. `benchmark` compares models on the s
 It uses [GigaAM v4](https://huggingface.co/aystream/GigaAM-v4-e2e-rnnt-mlx) for speech recognition,
 [Hy-MT3 30B-A3B](https://huggingface.co/tencent/Hy-MT3-30B-A3B-GGUF) for translation,
 [Qwen3-TTS](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice) for speech, and Silero VAD
-to find pauses.
+to find pauses. The parrot was generated with Grok.

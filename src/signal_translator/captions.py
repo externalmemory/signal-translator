@@ -1,6 +1,10 @@
-"""Shows each translation as popping words in Signal's video, through OBS's virtual camera."""
+"""Shows what the translator is doing in Signal's video, through OBS's virtual camera.
+
+Each translation appears as popping words. Around it are a parrot, volume lights and a few symbols.
+"""
 
 import hashlib
+import shutil
 import subprocess
 import threading
 import time
@@ -14,11 +18,15 @@ from . import audio, engines, scoring
 from .answer import HOME
 
 SOURCE = Path(__file__).with_name("captions.swift")
+PARROT = Path(__file__).with_name("avatar.jpg")
 OFF = HOME / "captions-off"  # Exists while the owner has turned captions off in the menu.
 LINGER = 0.6  # Seconds the last words stay after the voice ends.
 ENOUGH = 3.0  # Seconds of words known ahead of the voice. Long sentences are not timed further.
 
 MOST_WORDS, MOST_LETTERS = 3, 15  # In one group on the screen.
+LIGHTS = 12  # Volume lights.
+QUIETEST, LOUDEST = -48.0, -10.0  # What lights none and all of them, in dBFS.
+FADE = 0.04  # Seconds for one light to go out, so that they do not flicker.
 AHEAD = 0.04  # A word appears this much before its sound, in seconds.
 
 
@@ -32,6 +40,14 @@ def groups(words: list[str]) -> list[range]:
         found.append(range(start, i + 1))
         start = i + 1
     return found
+
+
+def lights(level: float) -> int:
+    """How many volume lights a loudness is worth."""
+    if level <= 0:
+        return 0
+    share = (20 * np.log10(level) - QUIETEST) / (LOUDEST - QUIETEST)
+    return round(LIGHTS * float(np.clip(share, 0, 1)))
 
 
 class Timing:
@@ -106,13 +122,16 @@ def build() -> Path:
         for old in HOME.glob("captions-" + "?" * 12):
             old.unlink()
         new.rename(program)
+    shutil.copyfile(PARROT, HOME / PARROT.name)  # The program looks for it in its own folder.
     return program
 
 
 class Captions:
     """Shows the translation that is playing. Nothing here may stop a call."""
 
-    def __init__(self, program: Path, player):
+    def __init__(self, program: Path, player, look=lambda: ("listening", 0.0, 0)):
+        """`look` returns what the translator is doing, the loudness, and how many sentences wait."""
+        self.look = look
         self.program, self.player, self.on, self.failed = program, player, not OFF.exists(), ""
         self.closed = threading.Event()
         self._start()
@@ -166,16 +185,23 @@ class Captions:
 
     def _run(self) -> None:
         shown, playing, last, moved = "", None, -1, 0.0
+        lit, changed = 0, 0.0
         while not self.closed.is_set():
             time.sleep(0.015)
             now, utterance = time.monotonic(), self.player.current
-            line = "0"
+            words = ["0"]
+            mood, level, waiting = self.look() if self.showing else ("listening", 0.0, 0)
+            if lights(level) >= lit:
+                lit, changed = lights(level), now
+            elif now - changed >= FADE:
+                lit, changed = lit - 1, now
             if utterance and utterance.timing and self.showing and utterance.round == self.player.round:
                 if utterance is not playing or utterance.played != last:
                     playing, last, moved = utterance, utterance.played, now
                 if now - moved < LINGER:
-                    count, words = utterance.timing.screen(utterance.played / audio.RATE)
-                    line = "\t".join([str(count), *words])
+                    count, group = utterance.timing.screen(utterance.played / audio.RATE)
+                    words = [str(count), *group]
+            line = "\t".join([mood, str(lit), str(waiting), *words])
             if line == shown:
                 continue
             shown = line

@@ -22,7 +22,9 @@ worked in a real one-to-one call that day.
 - Answer every call that Signal lets ring, without a list of callers: Signal rejects people this
   account has not accepted, and displayed names are easy to copy.
 - Prefer models with open licences. That ruled out TranslateGemma, and Silero for the Russian voice.
-- Captions are popping words, a few at a time, in time with the voice.
+- Captions are popping words, a few at a time, in time with the voice. The video shows no other text
+  except the number of waiting sentences: use graphics for states.
+- Ask people to repeat, by voice in both languages, only after real speech that was almost legible.
 - The code runs only on the Mac Mini.
 
 ## Good to know
@@ -44,5 +46,7 @@ worked in a real one-to-one call that day.
   it: stop the translator, `git pull` and `uv sync --group benchmark` there, then open Signal Translator.
 - `captions.py` times words by running GigaAM on the speech made so far, and `captions.swift` draws them
   and feeds OBS's virtual camera directly. `pyvirtualcam` does this too, but its licence is GPL.
+- The limits for asking to repeat (`SORRY_...` in `live.py`) were set on synthetic voices and noise. The log
+  gives the figures of each unclear sentence, without its words, to tune them on real calls.
 - `uv run --group benchmark pytest` needs no audio hardware or models. `selftest` needs the Mac, with
   no call running.

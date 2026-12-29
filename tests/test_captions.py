@@ -85,17 +85,17 @@ def playing(shown, text="Good morning"):
 
 def test_words_are_sent_as_they_play_and_then_cleared(shown):
     utterance = playing(shown)
-    wait_for(lambda: "1\tGood\tmorning\n" in shown.log.read_text())
+    wait_for(lambda: "\t1\tGood\tmorning\n" in shown.log.read_text())
     utterance.played = int(0.5 * audio.RATE)
-    wait_for(lambda: shown.log.read_text().endswith("2\tGood\tmorning\n"))
-    wait_for(lambda: shown.log.read_text().endswith("0\n"))
+    wait_for(lambda: shown.log.read_text().endswith("\t2\tGood\tmorning\n"))
+    wait_for(lambda: shown.log.read_text().endswith("\t0\t0\t0\n"))
 
 
 def test_muting_and_turning_off_clear_the_screen(shown):
     playing(shown)
     wait_for(lambda: "Good" in shown.log.read_text())
     shown.player.round += 1
-    wait_for(lambda: shown.log.read_text().endswith("0\n"))
+    wait_for(lambda: shown.log.read_text().endswith("\t0\t0\t0\n"))
     shown.switch()
     assert not shown.showing and captions.OFF.exists()
     shown.switch()
@@ -140,6 +140,26 @@ def test_a_picture_shows_only_the_words_spoken_so_far(tmp_path, monkeypatch):
     size = []
     for count in "012":
         file = tmp_path / f"{count}.png"
-        subprocess.run([program, "--picture", file, count, "Доброе", "утро"], check=True)
+        subprocess.run([program, "--picture", file, "listening", "0", "0", count, "Доброе", "утро"], check=True)
         size.append(file.stat().st_size)
     assert size[0] < size[1] < size[2]
+    pictures = set()
+    for state in (["listening", "0", "0"], ["listening", "5", "0"], ["thinking", "0", "0"], ["muted", "0", "0"], ["listening", "0", "2"]):
+        subprocess.run([program, "--picture", file, *state, "0"], check=True)
+        pictures.add(file.read_bytes())
+    assert len(pictures) == 5
+
+
+def test_louder_sound_lights_more():
+    assert captions.lights(0) == captions.lights(0.001) == 0
+    assert captions.lights(1) == captions.LIGHTS
+    assert 0 < captions.lights(0.03) < captions.lights(0.1) < captions.LIGHTS
+
+
+def test_the_state_is_sent_and_the_lights_go_out_one_by_one(shown):
+    state = ["thinking", 1.0, 2]
+    shown.look = lambda: tuple(state)
+    wait_for(lambda: "thinking\t12\t2\t0\n" in shown.log.read_text())
+    state[:] = ["muted", 0.0, 0]
+    wait_for(lambda: shown.log.read_text().endswith("muted\t0\t0\t0\n"))
+    assert all(f"muted\t{lit}\t0\t0\n" in shown.log.read_text() for lit in range(12))

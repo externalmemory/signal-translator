@@ -62,6 +62,25 @@ def load_stt(name: str):
         def transcribe(samples: np.ndarray) -> str:
             return tokenizer.decode(list(decode(samples)[0])).strip()
 
+        def sure(samples: np.ndarray) -> tuple[str, float]:
+            """The text, and how sure the model was of it on average, from 0 to 1."""
+            mel = mx.array(gigaam_mlx.compute_mel(samples)[None])
+            encoded, length = model.encode(mel)
+            tokens, frames = model.decode_with_timestamps(encoded, int(length))
+            if not tokens:
+                return "", 0.0
+            # The decoder keeps no probabilities, so take the same steps again and look at them.
+            joint = model.joint
+            sound = joint.enc_proj(encoded[0].T.astype(joint.enc_proj.weight.dtype))
+            state = last = None
+            chances = []
+            for token, frame in zip(tokens, frames):
+                step, state = model.decoder.predict(None if last is None else mx.array([[last]]), state)
+                logits = joint.out(mx.maximum(sound[frame] + joint.pred_proj(step)[0, 0], 0)).astype(mx.float32)
+                chances.append(mx.softmax(logits)[token])
+                last = token
+            return tokenizer.decode(list(tokens)).strip(), float(mx.mean(mx.stack(chances)).item())
+
         def timed(samples: np.ndarray) -> list[tuple[str, float]]:
             """Each word, and the second at which it starts."""
             tokens, frames = decode(samples)
@@ -76,6 +95,7 @@ def load_stt(name: str):
             return [(word, start) for word, start in words]
 
         transcribe.timed = timed
+        transcribe.sure = sure
         return transcribe
 
     from mlx_audio.stt import load

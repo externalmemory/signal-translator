@@ -1,9 +1,14 @@
-// Draws the words of a translation as they are spoken, and sends the picture to OBS's virtual camera,
-// which Signal uses as its camera. OBS must be installed, but need not be open.
+// Draws what the translator is doing, and sends the picture to OBS's virtual camera, which Signal uses
+// as its camera. OBS must be installed, but need not be open.
 //
-// It reads one line per change: how many words to show, then the words that share the screen, separated
-// by tabs. "0" clears the screen. It prints "ready", or "FAIL" and a reason. It ends when the translator
-// closes the pipe. With --picture FILE COUNT WORD... it saves one picture instead.
+// From top to bottom: a picture of a parrot, a row of volume lights, and the words of the translation as
+// they are spoken. While there are no words, a spinner shows that it is translating, and a crossed-out
+// microphone that it is muted. Apart from the translation and the number waiting, it shows no text.
+//
+// It reads one line per change, separated by tabs: "listening", "thinking" or "muted", how many lights
+// are lit, how many sentences are waiting, how many words to show, and the words that share the screen.
+// It prints "ready", or "FAIL" and a reason. It ends when the translator closes the pipe.
+// With --picture FILE and the parts of a line, it saves one picture instead.
 import AppKit
 import CoreMediaIO
 
@@ -13,17 +18,37 @@ let rate = 30.0
 let height: CGFloat = 720, letters: CGFloat = 78
 let widest: CGFloat = 330  // What an upright phone still shows if it crops the picture to fill the screen.
 let current = NSColor(red: 1, green: 0.84, blue: 0.1, alpha: 1)
+let parrot = CGRect(x: -100, y: 470, width: 200, height: 200)  // From the middle of the picture.
+let lights = 12, lightsAt: CGFloat = 418, light = CGSize(width: 19, height: 24), lightGap: CGFloat = 5
+let wordsAt: CGFloat = 262  // The middle of the words, the spinner and the microphone.
 
 struct Screen: Equatable {
-    var count = 0, words: [String] = []
+    var mood = "listening", lit = 0, waiting = 0, count = 0, words: [String] = []
 
     init() {}
     init(_ line: String) {
         let parts = line.components(separatedBy: "\t")
-        words = Array(parts.dropFirst())
-        count = max(0, min(Int(parts[0]) ?? 0, words.count))
+        guard parts.count >= 4 else { return }
+        mood = parts[0]
+        lit = Int(parts[1]) ?? 0
+        waiting = Int(parts[2]) ?? 0
+        words = Array(parts.dropFirst(4))
+        count = max(0, min(Int(parts[3]) ?? 0, words.count))
     }
 }
+
+/// The picture next to this program, with round corners. Without one, that part stays empty.
+let avatar: CGImage? = {
+    let file = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent().appendingPathComponent("avatar.jpg")
+    guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+          let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+    let context = bitmap(nil, 600, 600, 0), all = CGRect(x: 0, y: 0, width: 600, height: 600)
+    context.interpolationQuality = .high
+    context.addPath(CGPath(roundedRect: all, cornerWidth: 90, cornerHeight: 90, transform: nil))
+    context.clip()
+    context.draw(image, in: all)
+    return context.makeImage()
+}()
 
 func font(_ size: CGFloat) -> NSFont {
     let plain = NSFont.systemFont(ofSize: size, weight: .heavy)
@@ -35,16 +60,83 @@ func styled(_ word: String, _ size: CGFloat, _ color: NSColor) -> NSMutableAttri
 }
 
 /// `age` is how long ago the last word appeared. A new word grows a little too large, then settles.
-func draw(_ screen: Screen, age: Double, in context: CGContext, width: Int, height pixels: Int) {
+/// `turn` is how far the spinner has turned, from 0 to 1.
+func draw(_ screen: Screen, age: Double, turn: Double, in context: CGContext, width: Int, height pixels: Int) {
     let scale = CGFloat(pixels) / height
     context.saveGState()
     context.scaleBy(x: scale, y: scale)
     context.setFillColor(CGColor(red: 0.07, green: 0.09, blue: 0.13, alpha: 1))
-    let whole = CGRect(x: 0, y: 0, width: CGFloat(width) / scale, height: height)
-    context.fill(whole)
+    context.fill(CGRect(x: 0, y: 0, width: CGFloat(width) / scale, height: height))
+    context.translateBy(x: CGFloat(width) / scale / 2, y: 0)
     NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+    if let avatar { context.draw(avatar, in: parrot) }
+    drawLights(screen.lit, in: context)
+    if screen.waiting > 0 { drawWaiting(screen.waiting) }
+    if screen.mood == "muted" {
+        drawMicrophone(in: context)
+    } else if screen.count > 0 {
+        drawWords(screen, age: age, in: context)
+    } else if screen.mood == "thinking" {
+        drawSpinner(turn, in: context)
+    }
+    NSGraphicsContext.current = nil
+    context.restoreGState()
+}
+
+func drawLights(_ lit: Int, in context: CGContext) {
+    let step = light.width + lightGap, left = -(CGFloat(lights) * step - lightGap) / 2
+    for i in 0..<lights {
+        let box = CGRect(origin: CGPoint(x: left + CGFloat(i) * step, y: lightsAt), size: light)
+        let shape = CGPath(roundedRect: box, cornerWidth: 6, cornerHeight: 6, transform: nil)
+        context.saveGState()
+        if i < lit {
+            context.setShadow(offset: .zero, blur: 12, color: CGColor(red: 0.2, green: 1, blue: 0.4, alpha: 0.8))
+            context.setFillColor(CGColor(red: 0.22, green: 0.9, blue: 0.4, alpha: 1))
+        } else {
+            context.setFillColor(CGColor(red: 0.25, green: 0.28, blue: 0.33, alpha: 1))
+        }
+        context.addPath(shape)
+        context.fillPath()
+        context.restoreGState()
+    }
+}
+
+func drawWaiting(_ count: Int) {
+    let text = styled("+\(count)", 34, .black), size = text.size()
+    let box = CGRect(x: parrot.maxX - max(60, size.width + 24) / 2, y: parrot.minY - 14, width: max(60, size.width + 24), height: 60)
+    current.setFill()
+    NSBezierPath(roundedRect: box, xRadius: 30, yRadius: 30).fill()
+    text.draw(at: NSPoint(x: box.midX - size.width / 2, y: box.midY - size.height / 2))
+}
+
+func drawMicrophone(in context: CGContext) {
+    let look = NSImage.SymbolConfiguration(pointSize: 120, weight: .semibold)
+        .applying(.init(paletteColors: [NSColor(red: 1, green: 0.35, blue: 0.32, alpha: 1)]))
+    guard let icon = NSImage(systemSymbolName: "mic.slash.fill", accessibilityDescription: nil)?
+        .withSymbolConfiguration(look) else { return }
+    icon.draw(in: CGRect(x: -icon.size.width / 2, y: wordsAt - icon.size.height / 2,
+                         width: icon.size.width, height: icon.size.height))
+}
+
+/// Eight spokes that fade behind the brightest one, like the one in macOS.
+func drawSpinner(_ turn: Double, in context: CGContext) {
+    let spokes = 8, bright = Int(turn * Double(spokes)) % spokes
+    for i in 0..<spokes {
+        let behind = (bright - i + spokes) % spokes
+        context.saveGState()
+        context.translateBy(x: 0, y: wordsAt)
+        context.rotate(by: -2 * .pi * CGFloat(i) / CGFloat(spokes))
+        context.setFillColor(CGColor(gray: 1, alpha: max(0.18, 1 - 0.14 * CGFloat(behind))))
+        context.addPath(CGPath(roundedRect: CGRect(x: -7, y: 24, width: 14, height: 34),
+                               cornerWidth: 7, cornerHeight: 7, transform: nil))
+        context.fillPath()
+        context.restoreGState()
+    }
+}
+
+func drawWords(_ screen: Screen, age: Double, in context: CGContext) {
     let sizes = screen.words.map { min(letters, letters * widest / styled($0, letters, .white).size().width) }
-    var y = height / 2 + sizes.reduce(0, +) * 1.08 / 2
+    var y = wordsAt + sizes.reduce(0, +) * 1.08 / 2
     for (i, word) in screen.words.enumerated() {
         y -= sizes[i] * 1.08
         if i >= screen.count { continue }
@@ -54,13 +146,11 @@ func draw(_ screen: Screen, age: Double, in context: CGContext, width: Int, heig
         let edge = styled(word, sizes[i] * 0.94, .black)
         edge.addAttributes([.strokeColor: NSColor.black, .strokeWidth: 14], range: NSRange(location: 0, length: edge.length))
         context.saveGState()
-        context.translateBy(x: whole.midX, y: y + sizes[i] / 2)
+        context.translateBy(x: 0, y: y + sizes[i] / 2)
         context.scaleBy(x: grow, y: grow)
         for part in [edge, text] { part.draw(at: NSPoint(x: -size.width / 2, y: -size.height / 2)) }
         context.restoreGState()
     }
-    NSGraphicsContext.current = nil
-    context.restoreGState()
 }
 
 func bitmap(_ data: UnsafeMutableRawPointer?, _ width: Int, _ height: Int, _ row: Int) -> CGContext {
@@ -94,9 +184,9 @@ func findCamera() -> CMIOObjectID? {
 }
 
 let arguments = CommandLine.arguments
-if arguments.count > 3, arguments[1] == "--picture" {
+if arguments.count > 6, arguments[1] == "--picture" {
     let context = bitmap(nil, 1920, 1080, 0)
-    draw(Screen(arguments.dropFirst(3).joined(separator: "\t")), age: 1, in: context, width: 1920, height: 1080)
+    draw(Screen(arguments.dropFirst(3).joined(separator: "\t")), age: 1, turn: 0.4, in: context, width: 1920, height: 1080)
     try! NSBitmapImageRep(cgImage: context.makeImage()!).representation(using: .png, properties: [:])!
         .write(to: URL(fileURLWithPath: arguments[2]))
     exit(0)
@@ -123,12 +213,12 @@ CVPixelBufferPoolCreate(nil, nil, [
     kCVPixelBufferHeightKey: high, kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary,
 ] as CFDictionary, &pool)
 
-func picture(_ screen: Screen, age: Double) -> CVPixelBuffer? {
+func picture(_ screen: Screen, age: Double, turn: Double) -> CVPixelBuffer? {
     var buffer: CVPixelBuffer?
     CVPixelBufferPoolCreatePixelBuffer(nil, pool!, &buffer)
     guard let buffer else { return nil }
     CVPixelBufferLockBaseAddress(buffer, [])
-    draw(screen, age: age, in: bitmap(CVPixelBufferGetBaseAddress(buffer), width, high, CVPixelBufferGetBytesPerRow(buffer)),
+    draw(screen, age: age, turn: turn, in: bitmap(CVPixelBufferGetBaseAddress(buffer), width, high, CVPixelBufferGetBytesPerRow(buffer)),
          width: width, height: high)
     CVPixelBufferUnlockBaseAddress(buffer, [])
     return buffer
@@ -161,14 +251,17 @@ Thread.detachNewThread {
     }
     exit(0)
 }
-var shown = Screen(), changed = Date.distantPast, last = picture(Screen(), age: 1), refused = Date()
+var shown = Screen(), changed = Date.distantPast, last = picture(Screen(), age: 1, turn: 0), refused = Date()
 print("ready")
 while true {
     autoreleasepool {
         let now = Date(), wanted = lock.withLock { next }
-        if wanted != shown { (shown, changed) = (wanted, now) }
+        if wanted.words != shown.words || wanted.count != shown.count { changed = now }
         let age = now.timeIntervalSince(changed)
-        if age < 0.25 { last = picture(shown, age: age) }
+        if wanted != shown || age < 0.25 || wanted.mood == "thinking" {
+            shown = wanted
+            last = picture(shown, age: age, turn: now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1))
+        }
         if let last, send(last) { refused = now }
         if now.timeIntervalSince(refused) > 10 { fail("the virtual camera takes no more pictures") }
     }

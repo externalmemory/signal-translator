@@ -71,6 +71,10 @@ def test_player_joins_pieces_and_fills_with_silence():
     assert out[:, 1].tolist() == [0.2, 0.2, 0, 0]
 
 
+def hears(text, sure=0.9):
+    return SimpleNamespace(sure=lambda _: (text, sure))
+
+
 def interpreter(show_text=False):
     args = SimpleNamespace(voice="v", show_text=show_text, pause=0.7)
     return live.Live(args, server=None)
@@ -80,7 +84,7 @@ def run(app, text, translation="Перевод"):
     calls = []
     translator = SimpleNamespace(for_speech=lambda t, target: calls.append((t, target)) or translation)
     speak = lambda text, lang, voice: iter([(np.ones(10, np.float32), 24_000)] * 3)
-    app.interpret(Utterance(np.zeros(16_000), 0), lambda _: text, translator, speak)
+    app.interpret(Utterance(np.zeros(16_000), 0), hears(text), translator, speak)
     return calls
 
 
@@ -109,7 +113,7 @@ def test_an_echo_of_the_translation_is_not_translated_again(capsys):
     app.player.pieces.clear()
     translator = SimpleNamespace(for_speech=lambda *_: pytest.fail("translated an echo"))
     back = Utterance(np.zeros(32_000), 102.5, began=100.5)
-    app.interpret(back, lambda _: "Good morning, dear colleagues.", translator, None)
+    app.interpret(back, hears("Good morning, dear colleagues."), translator, None)
     assert "Ignored an echo" in capsys.readouterr().out
     assert not app.player.pieces
 
@@ -142,3 +146,55 @@ def test_a_hung_sentence_and_a_silent_device_are_failures():
     app.last_audio -= 10
     with pytest.raises(live.audio.AudioError):
         app.check()
+
+
+def test_it_asks_again_only_after_unclear_speech(capsys):
+    app = interpreter()
+    app.sorry = [np.ones(10, np.float32)]
+
+    def say(words="", sure=0.0, voiced=3.0, voice=0.9, ended=100.0):
+        app.player.pieces.clear()
+        app.asked = float("-inf")
+        translator = SimpleNamespace(for_speech=lambda *_: "Перевод")
+        app.interpret(
+            Utterance(np.zeros(16_000), ended, began=ended - 3, voiced=voiced, voice=voice),
+            hears(words, sure), translator, lambda *_: iter([(np.zeros(10, np.float32), 24_000)]),
+        )
+        return "Asked them" in capsys.readouterr().out
+
+    assert say() and len(app.player.pieces) == 1
+    assert say("Let us", 0.5)
+    assert not say("Let us go", 0.9)
+    assert not say(voiced=0.5)  # A cough.
+    assert not say(voice=0.6)  # Voices in the background.
+    app.recent[-1].started = 99.0  # Spoken over the translator's own voice.
+    assert not say()
+
+
+def test_it_does_not_ask_twice_in_a_row_or_while_others_wait():
+    app = interpreter()
+    unclear = Utterance(np.zeros(16_000), 100.0, began=97.0)
+    assert not app.ask_again(unclear)  # Its voice is not ready.
+    app.sorry = [np.ones(10, np.float32)]
+    app.utterances.put(unclear)
+    assert not app.ask_again(unclear)
+    app.utterances.get()
+    assert app.ask_again(unclear) and not app.ask_again(unclear)
+
+
+def test_the_video_is_told_what_happens():
+    app = interpreter()
+    first, second = (Utterance(np.zeros(1), 0) for _ in range(2))
+    assert app.look() == ("listening", 0.0, 0)
+    app.thinking, app.level = first, 0.1
+    assert app.look() == ("thinking", 0.1, 0)
+    app.utterances.put(second)
+    assert app.look() == ("thinking", 0.1, 1)
+    app.player.add(np.full(10, 0.5, np.float32), first)
+    assert app.look() == ("listening", 0.1, 1)  # The first one is about to sound.
+    app.player.fill(np.zeros((5, 2), np.float32), 5, None, None)
+    assert app.look() == ("listening", 0.5, 1)
+    app.thinking = app.utterances.get()
+    assert app.look() == ("listening", 0.5, 1)
+    app.muted = True
+    assert app.look() == ("muted", 0.0, 0)

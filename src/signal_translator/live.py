@@ -33,6 +33,13 @@ OFFLINE_PROFILE = """(version 1)(allow default)(deny network-outbound)
 (allow network-outbound (remote ip "localhost:*"))(allow network-outbound (remote unix-socket))"""
 OFFLINE_MARK = "SIGNAL_TRANSLATOR_OFFLINE"
 ANSWER_FOLDER = "SIGNAL_TRANSLATOR_ANSWER"
+# When to ask for a sentence again. Measured on 40 clips with noise, other voices, gaps and muffling:
+# this never asked about noise, or about a sentence that was mostly understood.
+SORRY = (("Повторите, пожалуйста.", "ru"), ("Please repeat.", "en"))
+SORRY_SPEECH = 1.0  # Seconds of speech, at least. A cough or a knock is shorter.
+SORRY_VOICE = 0.75  # How sure the pause detector must be that it was speech.
+SORRY_WORDS = 0.7  # The recogniser is less sure of its words than this.
+SORRY_AGAIN = 15.0  # Seconds before it may ask once more.
 STUCK = 60  # Seconds one utterance may take before the translator counts as hung.
 
 
@@ -48,6 +55,8 @@ class Utterance:
     text: str | None = None  # What the recogniser makes of `sound`.
     played: int = 0  # Samples of the translation played so far.
     timing: captions.Timing | None = None  # When each word of the translation sounds.
+    voiced: float = 0.0  # Seconds in which someone spoke.
+    voice: float = 0.0  # How sure the pause detector was of that.
 
 
 class Segmenter:
@@ -59,6 +68,12 @@ class Segmenter:
         self.lead_in = deque(maxlen=round(LEAD_IN / FRAME_SECONDS))
         self.frames: list[np.ndarray] = []
         self.voiced = self.quiet = 0
+        self.chances = 0.0  # The sum over the voiced frames.
+
+    @property
+    def voice(self) -> float:
+        """How likely the voiced part was speech, on average."""
+        return self.chances / max(1, self.voiced)
 
     def feed(self, frame: np.ndarray, probability: float) -> np.ndarray | None:
         """Returns an utterance when one is complete."""
@@ -67,11 +82,13 @@ class Segmenter:
             if probability < 0.5:
                 return None
             self.frames, self.voiced, self.quiet = list(self.lead_in), 1, 0
+            self.chances = probability
             self.lead_in.clear()
             return None
         self.frames.append(frame)
         if probability >= 0.35:
             self.voiced, self.quiet = self.voiced + 1, 0
+            self.chances += probability
         else:
             self.quiet += 1
         if self.quiet < self.pause_frames and len(self.frames) < self.longest_frames:
@@ -125,6 +142,10 @@ class Resampler:
         return smooth[:: self.down].astype(np.float32)
 
 
+def loudness(samples: np.ndarray) -> float:
+    return float(np.sqrt(np.mean(np.square(samples)))) if len(samples) else 0.0
+
+
 class Player:
     """Feeds Signal's microphone. Plays silence between translations, so it never restarts."""
 
@@ -133,6 +154,7 @@ class Player:
         self.gaps = 0
         self.round = 0  # Only utterances of this round are played.
         self.current: Utterance | None = None  # The last one played.
+        self.level = 0.0  # How loud it is playing.
 
     def add(self, samples: np.ndarray, utterance: Utterance) -> None:
         self.pieces.append((samples, utterance))
@@ -158,6 +180,7 @@ class Player:
                 self.pieces.popleft()
             else:
                 self.pieces[0] = (samples[take:], utterance)
+        self.level = loudness(out[:, 0])
 
 
 class Live:
@@ -179,6 +202,10 @@ class Live:
         self.state = keeper.State(Path(os.environ[keeper.FOLDER])) if keeper.FOLDER in os.environ else None
         self.input_gaps = 0
         self.captions: captions.Captions | None = None
+        self.level = 0.0  # How loud the call is.
+        self.thinking: Utterance | None = None  # Being translated, or its speech is being made.
+        self.sorry: list[np.ndarray] = []  # The spoken request to repeat.
+        self.asked = float("-inf")  # When it last asked.
 
     def heard(self, data, _frames, _time, status) -> None:
         self.input_gaps += bool(status)
@@ -204,6 +231,7 @@ class Live:
                 continue
             frame = down(block)
             chance = probability(frame)
+            self.level = loudness(frame)
             if status := meter.feed(frame, chance):
                 print(status)
                 self.sound_status = status
@@ -215,6 +243,7 @@ class Live:
                 self.utterances.put(Utterance(
                     samples, when - segmenter.quiet * FRAME_SECONDS, round=self.player.round,
                     began=when - len(samples) / engines.STT_RATE + LEAD_IN,
+                    voiced=segmenter.voiced * FRAME_SECONDS, voice=segmenter.voice,
                 ))
                 if self.utterances.qsize() > 1:
                     print(f"{self.utterances.qsize()} utterances are waiting")
@@ -229,6 +258,11 @@ class Live:
         for lang, text in (("en", "Good morning."), ("ru", "Доброе утро.")):
             translator.for_speech(text, "ru" if lang == "en" else "en")
             list(speak(text, lang, self.args.voice))
+        for text, lang in SORRY:
+            up = None
+            for piece, rate in speak(text, lang, self.args.voice):
+                up = up or Resampler(up=audio.RATE // rate)
+                self.sorry.append(up(piece))
         self.ready[1].set()
         failures = 0
         while not self.stop.is_set():
@@ -245,16 +279,25 @@ class Live:
             except Exception as error:  # Losing one sentence is better than losing the call.
                 failures += 1
                 self.server.check()
-                print(f"NOT TRANSLATED: {type(error).__name__}. Please ask them to repeat it.")
+                print(f"NOT TRANSLATED: {type(error).__name__}.")
                 if failures == 3:
                     raise
+                self.ask_again(utterance)
             finally:
-                self.busy_since = None
+                self.busy_since = self.thinking = None
 
     def interpret(self, utterance: Utterance, transcribe, translator, speak) -> None:
-        text = transcribe(utterance.audio)
+        text, sure = transcribe.sure(utterance.audio)
         seconds = len(utterance.audio) / engines.STT_RATE
         if not scoring.normalise(text):
+            text, sure = "", 0.0
+        if self.unclear(utterance, sure):
+            about = f"{utterance.voiced:.1f} s of speech, {utterance.voice:.0%} voice, {sure:.0%} sure of the words"
+            if self.ask_again(utterance):
+                print(f"Asked them to repeat: {about}")
+                return
+            print(f"Unclear: {about}")
+        if not text:
             print(f"No words recognised in {seconds:.1f} s of sound")
             return
         text, echoed = self.without_echo(text, utterance, transcribe)
@@ -263,6 +306,7 @@ class Live:
                   + (", and translated the rest" if text else ""))
         if not text:
             return
+        self.thinking = utterance
         source = scoring.language(text)
         target = "ru" if source == "en" else "en"
         translation = translator.for_speech(text, target)
@@ -287,6 +331,44 @@ class Live:
             self.captions.follow(utterance, transcribe.timed, done=True)
         self.spoken.append(utterance)
         self.recent.append(utterance)
+
+    def unclear(self, utterance: Utterance, sure: float) -> bool:
+        """Whether someone did speak, but the words could not be made out."""
+        return (
+            utterance.voiced >= SORRY_SPEECH and utterance.voice >= SORRY_VOICE and sure < SORRY_WORDS
+        )
+
+    def ask_again(self, utterance: Utterance) -> bool:
+        """Asks for the sentence again, in both languages. Returns False if this is no time to ask."""
+        now = time.monotonic()
+        over_it = any(  # Its own voice, coming back from a speakerphone, makes speech unclear too.
+            played.started is not None
+            and utterance.began < played.started + sum(map(len, played.sound)) / audio.RATE + 1
+            and utterance.ended > played.started
+            for played in list(self.recent)
+        )
+        if not self.sorry or over_it or now - self.asked < SORRY_AGAIN or self.utterances.qsize():
+            return False
+        self.asked = now
+        request = Utterance(utterance.audio, utterance.ended, round=utterance.round)
+        for samples in self.sorry:
+            self.player.add(samples, request)
+        self.recent.append(request)
+        return True
+
+    def look(self) -> tuple[str, float, int]:
+        """For the video: what it is doing, how loud the call is, and how many sentences wait."""
+        if self.muted:
+            return "muted", 0.0, 0
+        coming = {id(utterance): utterance for _, utterance in list(self.player.pieces)}
+        playing = bool(coming)
+        if self.thinking:
+            coming[id(self.thinking)] = self.thinking
+        waiting = sum(utterance.started is None for utterance in coming.values())
+        if waiting == len(coming):
+            waiting = max(0, waiting - 1)  # The spinner stands for the first one, or it is about to sound.
+        mood = "thinking" if self.thinking and not playing else "listening"
+        return mood, max(self.level, self.player.level), waiting + self.utterances.qsize()
 
     def without_echo(self, text: str, utterance: Utterance, transcribe) -> tuple[str, bool]:
         """Takes out the translator's own speech, if a speakerphone sent it back."""
@@ -477,7 +559,9 @@ def live(args) -> bool:
         translator = Live(args, server, panel)
         if args.captions:
             try:
-                words = translator.captions = captions.Captions(captions.build(), translator.player)
+                words = translator.captions = captions.Captions(
+                    captions.build(), translator.player, translator.look
+                )
             except (OSError, subprocess.SubprocessError) as error:
                 print(f"No captions: {type(error).__name__}")
         translator.run()
