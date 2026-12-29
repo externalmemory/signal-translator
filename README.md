@@ -7,9 +7,9 @@ translation and speech all run on the Mac itself, with internet access blocked f
 It works in one-to-one and small group calls, and speech usually starts 1 to 2 seconds after the
 speaker stops. Calls longer than about 8 minutes and groups larger than three are untested.
 
-![What callers see in Signal's video: a parrot with green volume lights while someone speaks, a spinner while it translates, then the translation word by word in Russian or English, with a badge when another sentence is waiting](docs/screenshot.png)
+![What callers see in Signal's video: a parrot with a +1 badge, a row of volume lights with seven of twelve lit green, and the words "see you then!" with the last one in yellow](docs/screenshot.png)
 
-*What callers see in Signal's video, drawn by the program itself. The sentences are made up.*
+*What callers see in Signal's video while a translation is spoken and one more sentence is waiting.*
 
 ## Quick start
 
