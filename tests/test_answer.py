@@ -31,3 +31,11 @@ def test_the_helper_leaves_only_an_empty_call(tmp_path):
     program = tmp_path / "answer"
     subprocess.run(["swiftc", str(answer.SOURCE), "-o", str(program)], check=True)
     assert subprocess.run([str(program), "--self-test"], capture_output=True, text=True).stdout == "OK\n"
+
+
+def test_the_camera_is_asked_for_with_a_file(home):
+    helper = answer.Helper(home)
+    helper.want_camera(True)
+    assert (home / "camera").exists()
+    helper.want_camera(False)
+    assert not (home / "camera").exists()

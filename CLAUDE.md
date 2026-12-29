@@ -11,6 +11,8 @@ after commit db13335, and are in the git history.
   ever an explicit command.
 - `glossary.txt` is private: it stays out of the repo and the logs, like the conversation.
 - `live` must stay unable to reach the internet, and must not print the conversation by default.
+- Signal's camera may be turned on only while OBS's virtual camera is the only camera, so that a
+  call never shows the room.
 - Changing `answer.swift` makes the owner grant Accessibility access again, so change it rarely.
 
 ## Decided by the owner
@@ -19,6 +21,7 @@ after commit db13335, and are in the git history.
 - Answer every call that Signal lets ring, without a list of callers: Signal rejects people this
   account has not accepted, and displayed names are easy to copy.
 - Prefer models with open licences. That ruled out TranslateGemma, and Silero for the Russian voice.
+- Captions are popping words, a few at a time, in time with the voice.
 - The code runs only on the Mac Mini.
 
 ## Good to know
@@ -38,5 +41,7 @@ after commit db13335, and are in the git history.
   arguments to an app it opens.
 - The copy that runs at login is in `~/Library/Application Support/signal-translator/app`. To update
   it: stop the translator, `git pull` and `uv sync --group benchmark` there, then open Signal Translator.
+- `captions.py` times words by running GigaAM on the speech made so far, and `captions.swift` draws them
+  and feeds OBS's virtual camera directly. `pyvirtualcam` does this too, but its licence is GPL.
 - `uv run --group benchmark pytest` needs no audio hardware or models. `selftest` needs the Mac, with
   no call running.

@@ -5,6 +5,7 @@ Worker thread: speech-to-text -> translation -> speech -> player.
 Each thread loads its own models, because MLX work belongs to the thread that made it.
 """
 
+import argparse
 import os
 import queue
 import signal
@@ -19,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import analysis, answer, audio, calm, echo, engines, glossary, keeper, scoring
+from . import analysis, answer, audio, calm, captions, echo, engines, glossary, keeper, scoring
 from . import panel as menu
 
 FRAME = 512  # Samples at 16 kHz: 32 ms, the size the pause detector needs.
@@ -45,6 +46,8 @@ class Utterance:
     round: int = 0  # Muting starts a new round, and drops everything from the one before.
     sound: list[np.ndarray] = field(default_factory=list)  # The translation, as it was played.
     text: str | None = None  # What the recogniser makes of `sound`.
+    played: int = 0  # Samples of the translation played so far.
+    timing: captions.Timing | None = None  # When each word of the translation sounds.
 
 
 class Segmenter:
@@ -129,6 +132,7 @@ class Player:
         self.pieces: deque[tuple[np.ndarray, Utterance]] = deque()
         self.gaps = 0
         self.round = 0  # Only utterances of this round are played.
+        self.current: Utterance | None = None  # The last one played.
 
     def add(self, samples: np.ndarray, utterance: Utterance) -> None:
         self.pieces.append((samples, utterance))
@@ -145,7 +149,9 @@ class Player:
                 continue
             if utterance.started is None:
                 utterance.started = time.monotonic()
+            self.current = utterance
             take = min(frames - done, len(samples))
+            utterance.played += take
             out[done : done + take] = samples[:take, None]
             done += take
             if take == len(samples):
@@ -172,6 +178,7 @@ class Live:
         self.sound_status = ""
         self.state = keeper.State(Path(os.environ[keeper.FOLDER])) if keeper.FOLDER in os.environ else None
         self.input_gaps = 0
+        self.captions: captions.Captions | None = None
 
     def heard(self, data, _frames, _time, status) -> None:
         self.input_gaps += bool(status)
@@ -263,6 +270,8 @@ class Live:
         if self.args.show_text:
             print(f"  {source}: {text}\n  {target}: {translation}")
         # Hold back the first piece until the second is ready, so that playback cannot run dry.
+        if self.captions:
+            utterance.timing = captions.Timing(translation)
         held, up = [], None
         for piece, rate in speak(translation, target, self.args.voice):
             up = up or Resampler(up=audio.RATE // rate)
@@ -270,8 +279,12 @@ class Live:
             if len(held) >= 2 or utterance.started is not None:
                 while held:
                     self.player.add(held.pop(0), utterance)
+                if self.captions:
+                    self.captions.follow(utterance, transcribe.timed, done=False)
         for samples in held:
             self.player.add(samples, utterance)
+        if self.captions:
+            self.captions.follow(utterance, transcribe.timed, done=True)
         self.spoken.append(utterance)
         self.recent.append(utterance)
 
@@ -310,6 +323,8 @@ class Live:
         """For the menu bar: a symbol, a title and details. Never what anyone said."""
         waiting = self.utterances.qsize()
         details = [text for text in (self.last_delay, self.sound_status) if text]
+        if self.captions:
+            details.append(f"Captions: {'off' if not self.captions.on else 'not working' if self.captions.failed else 'on'}")
         if waiting:
             details.append(f"{waiting} waiting")
         if self.muted:
@@ -376,6 +391,7 @@ class Live:
                 self.state.ready.touch()
                 if self.state.muted.exists():
                     self.mute(True)
+            told = False
             print("Ready. Translating until you press Ctrl-C.", flush=True)
             try:
                 while not self.stop.is_set():
@@ -388,8 +404,17 @@ class Live:
                             self.mute(not self.muted)
                         elif choice == "stop":
                             raise KeyboardInterrupt
+                        elif choice == "captions" and self.captions:
+                            self.captions.switch()
+                            print("Captions on." if self.captions.on else "Captions off.")
                         elif choice != "ready":
                             print(f"Menu bar item: {choice}")
+                    if self.captions:
+                        if self.captions.failed and not told:
+                            told = True
+                            print(f"WARNING: no captions: {self.captions.failed}. The voice carries on.")
+                        if helper:
+                            helper.want_camera(self.captions.showing)
                     if self.panel:
                         self.panel.show(*self.status())
                     self.check()
@@ -431,6 +456,11 @@ def live(args) -> bool:
             menu.build()
         except (OSError, subprocess.SubprocessError):
             pass  # Reported below.
+        if args.captions:
+            try:
+                captions.build()
+            except (OSError, subprocess.SubprocessError):
+                pass  # Reported below.
         sys.stdout.flush()
     go_offline()
     threading.Thread(target=end_with_parent, args=(os.getppid(),), daemon=True).start()
@@ -438,13 +468,19 @@ def live(args) -> bool:
     for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(number, signal.default_int_handler)
     print("Loading the models...", flush=True)
-    panel = server = None
+    panel = server = words = None
     code = 0
     try:
         panel = menu.open_panel()
         server = engines.TranslationServer(Path(args.model_file).expanduser())
         keeper.State(Path(os.environ[keeper.FOLDER])).server.write_text(str(server.pid))
-        Live(args, server, panel).run()
+        translator = Live(args, server, panel)
+        if args.captions:
+            try:
+                words = translator.captions = captions.Captions(captions.build(), translator.player)
+            except (OSError, subprocess.SubprocessError) as error:
+                print(f"No captions: {type(error).__name__}")
+        translator.run()
     except KeyboardInterrupt:
         pass
     except Exception as error:
@@ -455,6 +491,8 @@ def live(args) -> bool:
             server.close()
         if panel:
             panel.close()
+        if words:
+            words.close()
     if code:
         # A hung model would keep a normal exit waiting.
         sys.stdout.flush()
@@ -485,6 +523,10 @@ def add_command(commands) -> None:
     )
     parser.add_argument(
         "--answer", action="store_true", help="answer every call that Signal lets ring"
+    )
+    parser.add_argument(
+        "--captions", action=argparse.BooleanOptionalAction, default=True,
+        help="show the translation in Signal's video, if OBS is installed (default: on)",
     )
     parser.add_argument("--model-file", default=MODEL_FILE)
     parser.add_argument(

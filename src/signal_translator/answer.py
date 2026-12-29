@@ -41,6 +41,7 @@ class Helper:
 
     def __init__(self, folder: Path):
         self.folder, self.output, self.read = folder, folder / "output", 0
+        self.camera = False
 
     @classmethod
     def launch(cls, *arguments: str) -> "Helper":
@@ -57,6 +58,15 @@ class Helper:
     def allow(self) -> None:
         """Lets it answer calls from now on."""
         (self.folder / "ready").touch()
+
+    def want_camera(self, on: bool) -> None:
+        """Has it turn on Signal's camera in the calls that it answers."""
+        if on != self.camera:
+            self.camera = on
+            if on:
+                (self.folder / "camera").touch()
+            else:
+                (self.folder / "camera").unlink(missing_ok=True)
 
     def lines(self) -> list[str]:
         """Complete lines printed since the last time."""

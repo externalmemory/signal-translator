@@ -1,18 +1,22 @@
 // Answers every call that Signal lets ring, by pressing Signal's own buttons, and leaves a group
-// call once everyone else has gone. It never turns the camera on.
+// call once everyone else has gone. It turns the camera on only to show the translator's captions, and
+// only while OBS's virtual camera is the only camera there is, so that it can never show the room.
 // Signal itself rejects calls from people and groups that this account has not accepted.
 //
 // Arguments: the process id of the translator, and a file that the translator creates
-// once it is ready. No call is answered before that.
+// once it is ready. No call is answered before that. A file "camera" next to it asks for the captions.
 // It stops when the translator stops, so no call is answered without a translator.
 import AppKit
 import ApplicationServices
+import CoreMediaIO
 
 let signalID = "org.whispersystems.signal-desktop"
 // Class names from Signal's own page. Group and video calls have the second button, which answers
-// without video. The one that would turn the camera on, "accept-video", is never pressed.
+// without video. The one that would turn any camera on, "accept-video", is never pressed.
 let acceptClasses: Set = ["IncomingCallBar__button--accept-audio", "IncomingCallBar__button--accept-video-as-audio"]
 let countClass = "CallControls__Status--ParticipantCount"
+let cameraOffClass = "CallingButton__icon--video--off", cameraOnClass = "CallingButton__icon--video--on"
+let captionCamera = "OBS Virtual Camera"
 let leaveClass = "CallControls__JoinLeaveButton--hangup"
 
 /// Decides when to leave a group call. `count` is the number of people in it, this Mac included.
@@ -31,6 +35,25 @@ struct Company {
         // A short wait covers a lost connection. If the others gave up before this Mac joined,
         // wait longer, and only if the helper answered: a person may be waiting for company.
         return met ? alone >= 10 : answered && alone >= 60
+    }
+}
+
+/// Decides when to press Signal's camera button, in a call that this helper answered.
+struct Camera {
+    var answered = false, wasOn = false, turnedOn = false
+    var tries = 0, last = Date.distantPast
+
+    /// `on` is nil if there is no camera button. `allowed` means: captions are wanted, and safe.
+    mutating func shouldPress(on: Bool?, allowed: Bool, now: Date) -> Bool {
+        guard let on, answered else { return false }
+        if on && tries > 0 && !wasOn { turnedOn = true }
+        if on { wasOn = true }
+        if on == allowed || now.timeIntervalSince(last) < 3 { return false }
+        // Once it has been on, whoever turned it off meant it.
+        if on ? !turnedOn : wasOn || tries >= 3 { return false }
+        if !on { tries += 1 }
+        last = now
+        return true
     }
 }
 
@@ -92,6 +115,29 @@ func labels(_ element: AXUIElement) -> [String] {
         + texts(element)
 }
 
+/// Every camera on this Mac, or nil if one could not be named.
+func cameras() -> [String]? {
+    var address = CMIOObjectPropertyAddress(
+        mSelector: CMIOObjectPropertySelector(kCMIOHardwarePropertyDevices),
+        mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeGlobal), mElement: 0)
+    let system = CMIOObjectID(kCMIOObjectSystemObject)
+    var size: UInt32 = 0, used: UInt32 = 0
+    guard CMIOObjectGetPropertyDataSize(system, &address, 0, nil, &size) == 0 else { return nil }
+    if size == 0 { return [] }
+    var devices = [CMIOObjectID](repeating: 0, count: Int(size) / MemoryLayout<CMIOObjectID>.size)
+    guard CMIOObjectGetPropertyData(system, &address, 0, nil, size, &used, &devices) == 0 else { return nil }
+    address.mSelector = CMIOObjectPropertySelector(kCMIOObjectPropertyName)
+    var names: [String] = []
+    for device in devices {
+        var name: Unmanaged<CFString>?
+        guard CMIOObjectGetPropertyData(
+            device, &address, 0, nil, UInt32(MemoryLayout.size(ofValue: name)), &used, &name) == 0, let name
+        else { return nil }
+        names.append(name.takeRetainedValue() as String)
+    }
+    return names
+}
+
 func signalApp() -> NSRunningApplication? {
     NSRunningApplication.runningApplications(withBundleIdentifier: signalID).first
 }
@@ -131,6 +177,18 @@ if arguments.contains("--self-test") {
     precondition(run(Company(), [(0, 2), (5, 1), (9, nil), (16, 1)]) == nil)
     precondition(run(Company(), [(0, 1), (500, 1)]) == nil)
     precondition(run(Company(answered: true), [(0, 1), (59, 1), (60, 1)]) == 60)
+    func presses(_ camera: Camera, _ steps: [(Double, Bool?, Bool)]) -> [Double] {
+        var camera = camera
+        return steps.filter { camera.shouldPress(on: $0.1, allowed: $0.2, now: start + $0.0) }.map { $0.0 }
+    }
+    let mine = Camera(answered: true)
+    precondition(presses(Camera(), [(0, false, true), (9, true, false)]) == [])
+    precondition(presses(mine, [(0, nil, true), (1, false, true), (2, false, true), (3, true, true), (9, true, true)]) == [1])
+    precondition(presses(mine, [(0, false, true), (4, true, true), (8, true, false), (12, false, true)]) == [0, 8])
+    precondition(presses(mine, [(0, false, true), (4, true, true), (8, false, true)]) == [0])
+    precondition(presses(mine, [(0, true, true), (4, true, false)]) == [])
+    precondition(presses(mine, stride(from: 0.0, to: 30, by: 1).map { ($0, false, true) }) == [0, 3, 6])
+    precondition(presses(mine, [(0, false, false)]) == [])
     var asking = Asking()
     let asked = stride(from: 0.0, to: 30, by: 0.7).filter { asking.isDue(start + $0) }
     precondition(asked.count == 3 && zip(asked, asked.dropFirst()).allSatisfy { $1 - $0 > 2.5 })
@@ -163,9 +221,15 @@ let activity = ProcessInfo.processInfo.beginActivity(
 var pressed = Date.distantPast, left = Date.distantPast, warned = false
 var pageSeen = Date(), blind = false
 var company = Company(), shown = 0
+var camera = Camera(), cameraWarned = false
+let cameraFile = URL(fileURLWithPath: arguments[2]).deletingLastPathComponent().appendingPathComponent("camera").path
 say("Answering every call that Signal lets ring.")
 while kill(owner, 0) == 0 {
-    Thread.sleep(forTimeInterval: 0.7)
+    // Handling events here keeps the lists of cameras and programs up to date.
+    let next = Date(timeIntervalSinceNow: 0.7)
+    while Date() < next {
+        if !RunLoop.main.run(mode: .default, before: next) { Thread.sleep(until: next) }
+    }
     if !FileManager.default.fileExists(atPath: arguments[2]) {
         pageSeen = Date()
         continue
@@ -182,12 +246,14 @@ while kill(owner, 0) == 0 {
         warned = open.isEmpty
         say(warned ? "WARNING: Signal's window is closed, so calls cannot be answered." : "Signal's window is open.")
     }
-    var button: AXUIElement?, counter: AXUIElement?, leave: AXUIElement?
+    var button: AXUIElement?, counter: AXUIElement?, leave: AXUIElement?, cameraButton: AXUIElement?, cameraOn: Bool?
     let (_, parts) = search(open, limit: 2500) { element in
         let found = classes(element)
         if !acceptClasses.isDisjoint(with: found) { button = element }
         if found.contains(countClass) { counter = element }
         if found.contains(leaveClass) { leave = element }
+        if found.contains(cameraOnClass) { (cameraButton, cameraOn) = (element, true) }
+        if found.contains(cameraOffClass) { (cameraButton, cameraOn) = (element, false) }
         return button != nil
     }
     if open.isEmpty || button != nil || parts > framePartsAtMost {
@@ -215,13 +281,31 @@ while kill(owner, 0) == 0 {
         }
     } else if button == nil && Date().timeIntervalSince(pressed) > 10 {
         company = Company()  // No call.
+        camera = Camera()
         shown = 0
+    }
+    if camera.answered, let cameraButton {
+        let wanted = FileManager.default.fileExists(atPath: cameraFile)
+        let found = wanted ? cameras() : []
+        let safe = found.map { !$0.isEmpty && $0.allSatisfy { $0 == captionCamera } } ?? false
+        if wanted && !safe && !cameraWarned {
+            cameraWarned = true
+            say(found?.isEmpty == true ? "WARNING: no captions: OBS's virtual camera is not installed."
+                : "WARNING: no captions: another camera is connected, and could show the room.")
+        }
+        if safe { cameraWarned = false }
+        if camera.shouldPress(on: cameraOn, allowed: wanted && safe, now: Date()) {
+            let result = AXUIElementPerformAction(cameraButton, kAXPressAction as CFString)
+            say(result == .success ? "Turned the camera \(cameraOn == true ? "off" : "on, to show captions")."
+                : "WARNING: Signal's camera button did not work (\(result.rawValue)).")
+        }
     }
     guard let button else { continue }
     if Date().timeIntervalSince(pressed) < 3 { continue }
     pressed = Date()
     let result = AXUIElementPerformAction(button, kAXPressAction as CFString)
     company = Company(answered: true)
+    camera = Camera(answered: true)
     say(result == .success ? "Answered a call." : "WARNING: Signal's answer button did not work (\(result.rawValue)).")
 }
 ProcessInfo.processInfo.endActivity(activity)

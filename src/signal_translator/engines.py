@@ -19,6 +19,7 @@ STT = {
 }
 TTS = {"qwen-tts": ("mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit", "41d3337e8b7f2843a75841595fc14e4b9a7a4b96")}
 VAD = ("mlx-community/silero-vad-v6", "2ebf4a5e10726a2e78ddd4d70eedfb6f1c33eb06")
+GIGAAM_FRAME = 0.04  # Seconds.
 STT_RATE = 16_000
 LANGUAGES = {"en": "English", "ru": "Russian"}
 
@@ -53,12 +54,28 @@ def load_stt(name: str):
 
         model, tokenizer = gigaam_mlx.load_model("rnnt", repo_id=path)
 
-        def transcribe(samples: np.ndarray) -> str:
+        def decode(samples: np.ndarray):
             mel = mx.array(gigaam_mlx.compute_mel(samples)[None])
             encoded, length = model.encode(mel)
-            tokens, _ = model.decode_with_timestamps(encoded, int(length))
-            return tokenizer.decode(list(tokens)).strip()
+            return model.decode_with_timestamps(encoded, int(length))
 
+        def transcribe(samples: np.ndarray) -> str:
+            return tokenizer.decode(list(decode(samples)[0])).strip()
+
+        def timed(samples: np.ndarray) -> list[tuple[str, float]]:
+            """Each word, and the second at which it starts."""
+            tokens, frames = decode(samples)
+            words, before = [], ""
+            for i, frame in enumerate(frames):
+                text = tokenizer.decode(list(tokens[: i + 1]))
+                new, before = text[len(before) :], text
+                if not words or new.startswith(" "):
+                    words.append([new.strip(), float(frame) * GIGAAM_FRAME])
+                else:
+                    words[-1][0] += new
+            return [(word, start) for word, start in words]
+
+        transcribe.timed = timed
         return transcribe
 
     from mlx_audio.stt import load

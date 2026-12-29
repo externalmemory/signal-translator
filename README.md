@@ -25,6 +25,7 @@ people that a computer is translating.
 
 | Option of `live` | Use |
 |---|---|
+| `--no-captions` | Do not show the translation in Signal's video. See [Captions](#captions) |
 | `--answer` | Answer every call that Signal lets ring. Without it, answer by hand |
 | `--show-text` | Show the conversation on screen. It is never saved |
 | `--pause 1.0` | Wait longer before translating, if it cuts people off. The default is 0.7 s |
@@ -34,10 +35,20 @@ people that a computer is translating.
 
 - **Mute:** press Control-Option-Command-M in any app. Muted, it neither speaks nor translates.
 - **Menu bar item:** shows whether it is listening, translating, speaking or muted. It can also mute
-  or stop the translator.
+  or stop the translator, and turn captions on or off.
 - **Names and terms:** `.venv/bin/signal-translator glossary` opens a list of terms to translate one
   way, such as `Kowalski | Kovalsky = Ковальский`. Edits apply from the next sentence.
 - **Failures:** the translator restarts by itself. What is said meanwhile, about 10 seconds, is lost.
+
+### Captions
+
+With [OBS set up](#7-captions), the words of each translation appear in Signal's video as they are
+spoken. The Mac answers without video, then turns Signal's camera on by itself, so callers see video
+even in a voice call. If you turn the camera off in Signal, it stays off for that call.
+
+The camera is turned on only while OBS's virtual camera is the only one connected, so that it can
+never show the room. Unplug any webcam. If you answer by hand, turn the camera on by hand too.
+If captions fail, the log says why and the voice carries on.
 
 ### Who can call
 
@@ -45,7 +56,7 @@ people that a computer is translating.
 groups that the account has not accepted. So accept message requests only from people who may use
 the translator. Accepting a group lets every member ring it.
 
-It always answers without video. Keep Signal's window open; it can be behind others, and
+Keep Signal's window open; it can be behind others, and
 the display can be off. **While the Mac is locked, calls ring but are not answered.** A closed or
 minimised window is untested. A Signal update can break answering, because the
 helper finds Signal's buttons by their names in version 8.39.3.
@@ -56,6 +67,8 @@ helper finds Signal's buttons by their names in version 8.39.3.
   checks this at start-up, and refuses to run otherwise. Signal itself still connects normally.
 - Conversations are never saved. Only timings and sound levels are printed, unless you use
   `--show-text`.
+- Captions are never saved. While they are on, any app on this Mac that may use the camera can read
+  them from the virtual camera.
 - The glossary stays in `~/Library/Application Support/signal-translator/`, outside this repository.
 
 ### Known limits
@@ -135,12 +148,26 @@ To answer calls at any hour, the Mac must stay unlocked: in System Settings > Lo
 password requirement to **Never**. Anyone who can reach the Mac can then use it, so do this only if it
 is somewhere private. After a restart, calls ring only once someone has logged in.
 
+### 7. Captions
+
+Optional. Without OBS, the translator works by voice only.
+
+    brew install --cask obs
+
+1. Open OBS and click **Start Virtual Camera**. Allow its camera extension in System Settings >
+   General > Login Items & Extensions > Camera Extensions, then click it again.
+2. Click **Stop Virtual Camera** and quit OBS. It must stay installed, but closed.
+3. Allow Signal in System Settings > Privacy & Security > Camera.
+4. In Signal's settings, under **Calls**, choose **OBS Virtual Camera**. Unplug any other camera.
+
 ## If something is wrong
 
 - **No translation:** look at the `Call sound` lines. If they say `silent`, or do not appear during a
   call, no sound arrives: check the caller's microphone and Signal's speaker setting.
 - **The caller hears nothing:** check that the translator is not muted, and Signal's microphone
   setting.
+- **No captions:** look for `WARNING: no captions` in the log. The virtual camera must be stopped in
+  OBS. Turning captions off and on in the menu bar tries again.
 - **Calls keep ringing:** the log says `WARNING` if the helper cannot see Signal. Run `answer-setup`
   while Signal is open: it says what is missing.
 - **Sound problems in a call:** `clips`, `play clips/en.wav`, `record` and `loopcheck clips/en.wav`
