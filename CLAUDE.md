@@ -53,6 +53,12 @@ its side-by-side layout. The request to repeat has not come up in a real call ye
   and feeds OBS's virtual camera directly. `pyvirtualcam` does this too, but its licence is GPL.
 - Signal cuts the camera picture to 4:3 (seen as 1440x1080 in its log), and phones cut it further. Keep
   everything in `captions.swift` inside the area described there. OBS's camera is always 1920x1080.
+- `chat` is a prototype: it translates one chat's messages. It starts Signal with `--remote-debugging-pipe`
+  and calls Signal's own functions, found in the page's "Electron Isolated Context". The channel controls
+  the whole account, so never open a port for it. Signal quits when the channel closes. Two messages were
+  translated in a real chat on 2026-12-29. Calls while it runs, disappearing messages and groups are untested.
+- `chat` is not cut off from the internet like `live`, because it starts Signal. It must connect only to
+  the translation server on this Mac, and never log message text or chat names.
 - The limits for asking to repeat (`SORRY_...` in `live.py`) were set on synthetic voices and noise. The log
   gives the figures of each unclear sentence, without its words, to tune them on real calls.
 - `uv run --group benchmark pytest` needs no audio hardware or models. `selftest` needs the Mac, with
