@@ -1,5 +1,4 @@
-import json
-import subprocess
+import threading
 
 import pytest
 
@@ -16,61 +15,101 @@ def test_which_messages_are_translated(text, target):
     assert chat.wanted(text) == target
 
 
-def test_a_reply_is_sent_without_logging_the_text():
-    sent = []
-    said = chat.handle({"id": "1", "body": "Секретное слово"}, lambda text, target: ("A secret word", 0, 0),
-                       lambda *reply: sent.append(reply) or "sent", chat.Limit())
-    assert sent == [("1", "A secret word")]
-    assert said.endswith("sent") and "secret" not in said.lower() and "Секрет" not in said
+class Signal:
+    """Stands in for Signal: `new` arrives at the next look."""
+
+    def __init__(self):
+        self.new, self.call, self.sent, self.gone, self.now = [], False, [], False, 0.0
+        self.chat = chat.Chat(lambda text, target: (f"[{target}] {text}", 0, 0), self.ask, lambda: self.now)
+
+    def arrive(self, *texts, where="a", age=0):
+        self.new += [{"id": text, "body": text, "chat": where, "age": age} for text in texts]
+
+    def ask(self, request):
+        if self.gone:
+            raise ConnectionRefusedError
+        if request["do"] == "look":
+            new, self.new = self.new, []
+            return {"messages": new, "call": self.call}
+        self.sent.append((request["id"], request["text"]))
+        return {"result": "sent"}
+
+    def steps(self, count):
+        for _ in range(count):
+            self.chat.step()
 
 
-def test_replies_are_limited():
-    now = [0]
-    limit = chat.Limit(lambda: now[0])
-    assert [limit.allows() for _ in range(chat.MOST + 1)] == [True] * chat.MOST + [False]
-    now[0] = 61
-    assert limit.allows()
+def test_messages_are_answered_in_order_without_showing_them(capsys):
+    signal = Signal()
+    signal.arrive("Секрет", "secret", "👍")
+    signal.steps(4)
+    assert signal.sent == [("Секрет", "[en] Секрет"), ("secret", "[ru] secret")]
+    shown = capsys.readouterr().out
+    assert "екрет" not in shown and "secret" not in shown and "left alone" in shown
 
 
-JSC = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc"
-FAKE = """
-const sent = [], kept = {};
-const make = (id, title, accepted = true) => ({ id, getTitle: () => title, getAccepted: () => accepted,
-  seen: 0, onNewMessage(m) { this.seen += 1; return 'kept'; },
-  enqueueMessageForSend: async (message, options) => { sent.push([id, message, options]); } });
-const chats = [make('a', 'Test'), make('b', 'Other'), make('c', 'Twice'), make('d', 'Twice'), make('e', 'New', false)];
-let call;
-globalThis.window = { ConversationController: { getAll: () => chats },
-  reduxStore: { getState: () => ({ calling: { activeCallState: call } }) },
-  MessageCache: { getById: (id) => kept[id] } };
-const message = (chat, id, more) => { const attributes = { id, type: 'incoming', body: 'hi', sent_at: 5,
-    sourceServiceId: 'who', conversationId: chat.id, ...more };
-  kept[id] = { attributes, get: (key) => attributes[key] }; return chat.onNewMessage(kept[id]); };
-const install = INSTALL;
-(async () => {
-  const out = { twice: install('Twice'), none: install('Nobody'), fresh: install('New'), ok: install('Test') };
-  out.returned = message(chats[0], '1');
-  message(chats[0], '2', { type: 'outgoing' }); message(chats[0], '3', { isViewOnce: true });
-  message(chats[0], '4', { body: undefined }); message(chats[1], '5');
-  out.seen = chats[0].seen;
-  out.first = signalTranslator.look(); call = {}; out.second = signalTranslator.look();
-  out.reply = await signalTranslator.reply('1', 'привет');
-  out.elsewhere = await signalTranslator.reply('5', 'x');
-  kept['1'].attributes.deletedForEveryone = true; out.deleted = await signalTranslator.reply('1', 'x');
-  out.sent = sent; print(JSON.stringify(out));
-})();
-"""
+def test_messages_wait_during_a_call():
+    signal = Signal()
+    signal.call = True
+    signal.arrive("one")
+    signal.steps(3)
+    assert signal.sent == []
+    signal.call = False
+    signal.steps(1)
+    assert len(signal.sent) == 1
 
 
-@pytest.mark.skipif(not chat.Path(JSC).exists(), reason="needs macOS")
-def test_only_the_named_chat_is_read_and_answered():
-    script = FAKE.replace("INSTALL", chat.Path(chat.__file__).with_name("chat.js").read_text())
-    out = json.loads(subprocess.run([JSC, "-e", script], capture_output=True, text=True, check=True).stdout)
-    assert out["twice"].startswith("FAIL: 2") and out["none"].startswith("FAIL: 0") and "accepted" in out["fresh"]
-    assert out["ok"] == "OK" and out["returned"] == "kept" and out["seen"] == 4
-    assert out["first"] == {"messages": [{"id": "1", "body": "hi"}], "call": False}
-    assert out["second"] == {"messages": [], "call": True}
-    assert (out["reply"], out["elsewhere"], out["deleted"]) == ("sent", "wrong chat", "gone")
-    [(where, message, options)] = out["sent"]
-    assert where == "a" and message["body"] == "привет" and options == {"dontClearDraft": True}
-    assert message["quote"]["id"] == 5 and message["quote"]["authorAci"] == "who"
+def test_old_messages_and_those_sent_while_chat_is_off_are_left_alone():
+    signal = Signal()
+    signal.arrive("old", age=chat.OLDEST + 1)
+    signal.chat.switch()
+    signal.arrive("off")
+    signal.steps(2)
+    signal.chat.switch()
+    signal.arrive("late", age=chat.OLDEST + 1)
+    signal.arrive("new")
+    signal.steps(3)
+    assert [id for id, _ in signal.sent] == ["new"]
+
+
+def test_replies_are_limited_in_each_chat():
+    signal = Signal()
+    signal.arrive(*[f"message {n}" for n in range(chat.MOST + 5)])
+    signal.arrive("other", where="b")
+    signal.steps(chat.MOST + 7)
+    assert len(signal.sent) == chat.MOST + 1 and signal.sent[-1][0] == "other"
+    signal.now = 61
+    signal.arrive("again")
+    signal.steps(1)
+    assert signal.sent[-1][0] == "again"
+
+
+def test_a_missing_signal_gives_one_warning_and_then_recovers(capsys):
+    signal = Signal()
+    signal.gone = True
+    signal.steps(2)
+    assert capsys.readouterr().out == "" and signal.chat.status == "on"
+    signal.now = 200
+    signal.steps(3)
+    assert capsys.readouterr().out.count("WARNING") == 1 and signal.chat.status == "not working"
+    signal.gone = False
+    signal.steps(1)
+    assert signal.chat.status == "on"
+
+
+def test_a_failed_translation_does_not_stop_the_next():
+    signal = Signal()
+    good = signal.chat.translate
+    signal.chat.translate = lambda *_: 1 / 0
+    signal.arrive("one", "two")
+    signal.steps(1)
+    signal.chat.translate = good
+    signal.steps(1)
+    assert [id for id, _ in signal.sent] == ["two"]
+
+
+def test_it_stops_when_told():
+    signal, stop = Signal(), threading.Event()
+    stop.set()
+    signal.chat.run(stop)
+    assert signal.sent == []

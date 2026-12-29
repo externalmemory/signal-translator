@@ -8,7 +8,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import analysis, answer, audio, benchmark, chat, glossary, live, startup
+from . import analysis, answer, audio, benchmark, glossary, host, live, startup
 
 CLIPS = {
     "en": ("Samantha", "Good afternoon. This is the interpreter test. The meeting is on "
@@ -150,7 +150,7 @@ def main() -> None:
     answer.add_command(commands)
     glossary.add_command(commands)
     startup.add_command(commands)
-    chat.add_command(commands)
+    host.add_command(commands)
     args = parser.parse_args()
     try:
         ok = args.run(args)

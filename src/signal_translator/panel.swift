@@ -1,6 +1,6 @@
 // The translator's menu bar item, with a shortcut that works in every app: Control-Option-Command-M.
 // It reads one status per line: a symbol name, a short title and details, separated by tabs.
-// It prints "mute", "captions" or "stop" when chosen, and ends when the translator closes the pipe.
+// It prints "mute", "captions", "chat" or "stop" when chosen, and ends when the translator closes the pipe.
 // It needs no Accessibility access, because macOS offers registered shortcuts to any app.
 import AppKit
 import Carbon.HIToolbox
@@ -50,12 +50,18 @@ final class Panel: NSObject, NSApplicationDelegate {
                 withTitle: captions == "Captions: off" ? "Turn captions on" : "Turn captions off",
                 action: #selector(switchCaptions), keyEquivalent: "").target = self
         }
+        if let chat = parts.dropFirst(2).first(where: { $0.hasPrefix("Chat: ") }) {
+            menu.addItem(
+                withTitle: chat == "Chat: off" ? "Turn chat on" : "Turn chat off",
+                action: #selector(switchChat), keyEquivalent: "").target = self
+        }
         menu.addItem(withTitle: "Stop translator", action: #selector(stop), keyEquivalent: "").target = self
         item.menu = menu
     }
 
     @objc func mute() { tell("mute") }
     @objc func switchCaptions() { tell("captions") }
+    @objc func switchChat() { tell("chat") }
     @objc func stop() { tell("stop") }
 }
 

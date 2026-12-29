@@ -20,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import analysis, answer, audio, calm, captions, echo, engines, glossary, keeper, scoring
+from . import analysis, answer, audio, calm, captions, chat, echo, engines, glossary, keeper, scoring
 from . import panel as menu
 
 FRAME = 512  # Samples at 16 kHz: 32 ms, the size the pause detector needs.
@@ -202,6 +202,7 @@ class Live:
         self.state = keeper.State(Path(os.environ[keeper.FOLDER])) if keeper.FOLDER in os.environ else None
         self.input_gaps = 0
         self.captions: captions.Captions | None = None
+        self.chat: chat.Chat | None = None
         self.level = 0.0  # How loud the call is.
         self.thinking: Utterance | None = None  # Being translated, or its speech is being made.
         self.sorry: list[np.ndarray] = []  # The spoken request to repeat.
@@ -263,6 +264,10 @@ class Live:
             for piece, rate in speak(text, lang, self.args.voice):
                 up = up or Resampler(up=audio.RATE // rate)
                 self.sorry.append(up(piece))
+        if self.args.chat:
+            messages = engines.Translator("hy-mt3", self.server.url, glossary.Glossary().find)
+            self.chat = chat.Chat(messages)
+            threading.Thread(target=self.chat.run, args=(self.stop,), daemon=True).start()
         self.ready[1].set()
         failures = 0
         while not self.stop.is_set():
@@ -407,6 +412,8 @@ class Live:
         details = [text for text in (self.last_delay, self.sound_status) if text]
         if self.captions:
             details.append(f"Captions: {'off' if not self.captions.on else 'not working' if self.captions.failed else 'on'}")
+        if self.chat:
+            details.append(f"Chat: {self.chat.status}")
         if waiting:
             details.append(f"{waiting} waiting")
         if self.muted:
@@ -492,6 +499,9 @@ class Live:
                         elif choice == "captions" and self.captions:
                             self.captions.switch()
                             print("Captions on." if self.captions.on else "Captions off.")
+                        elif choice == "chat" and self.chat:
+                            self.chat.switch()
+                            print("Chat on." if self.chat.on else "Chat off.")
                         elif choice != "ready":
                             print(f"Menu bar item: {choice}")
                     if self.captions:
@@ -614,6 +624,10 @@ def add_command(commands) -> None:
     parser.add_argument(
         "--captions", action=argparse.BooleanOptionalAction, default=True,
         help="show the translation in Signal's video, if OBS is installed (default: on)",
+    )
+    parser.add_argument(
+        "--chat", action=argparse.BooleanOptionalAction, default=True,
+        help="translate messages in accepted chats, if Signal was started by `signal` (default: on)",
     )
     parser.add_argument("--model-file", default=MODEL_FILE)
     parser.add_argument(

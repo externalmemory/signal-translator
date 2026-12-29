@@ -1,6 +1,7 @@
 """Starts the translator at login, with a small app that holds its microphone access."""
 
 import hashlib
+import os
 import plistlib
 import shutil
 import subprocess
@@ -12,12 +13,9 @@ APP = Path("~/Applications/Signal Translator.app").expanduser()
 AGENT = Path("~/Library/LaunchAgents/local.signal-translator.plist").expanduser()
 LOG = Path("~/Library/Logs/signal-translator.log").expanduser()
 IDENTIFIER = "local.signal-translator"
-# Keeps Signal's window up to date while it is covered or the display is off, so that the answering
-# helper can find the button. Signal ignores the option if it is already running.
-START = (
-    "/usr/bin/open -g -b org.whispersystems.signal-desktop --args --disable-backgrounding-occluded-windows; "
-    '/usr/bin/open -g "$0"'
-)
+# Starts Signal, and holds the channel for chat messages. See `host.py`.
+SIGNAL_AGENT = AGENT.with_name("local.signal-translator.signal.plist")
+SIGNAL_LOG = LOG.with_name("signal-translator-signal.log")
 
 
 def build(program: Path) -> bool:
@@ -45,18 +43,28 @@ def login(args) -> bool:
     """Start the translator at every login, with automatic answering."""
     if args.off:
         AGENT.unlink(missing_ok=True)
-        print("It no longer starts at login. A translator that is running keeps running.")
+        SIGNAL_AGENT.unlink(missing_ok=True)
+        print("It no longer starts at login, and nor does Signal. What is running keeps running.")
         return True
-    if build(Path(sys.prefix) / "bin/signal-translator"):
+    program = Path(sys.prefix) / "bin/signal-translator"
+    if build(program):
         # The old build's access no longer works, but would hide the request for the new one.
         subprocess.run(["tccutil", "reset", "Microphone", IDENTIFIER], capture_output=True)
     AGENT.parent.mkdir(parents=True, exist_ok=True)
     AGENT.write_bytes(plistlib.dumps({
-        "Label": IDENTIFIER, "RunAtLoad": True, "ProgramArguments": ["/bin/sh", "-c", START, str(APP)],
+        "Label": IDENTIFIER, "RunAtLoad": True, "ProgramArguments": ["/usr/bin/open", "-g", str(APP)],
     }))
+    SIGNAL_AGENT.write_bytes(plistlib.dumps({
+        "Label": SIGNAL_AGENT.stem, "RunAtLoad": True, "ProgramArguments": [str(program), "signal"],
+        "KeepAlive": {"SuccessfulExit": False}, "ThrottleInterval": 30, "ProcessType": "Interactive",
+        "EnvironmentVariables": {"PYTHONUNBUFFERED": "1"},
+        "StandardOutPath": str(SIGNAL_LOG), "StandardErrorPath": str(SIGNAL_LOG),
+    }))
+    # Does nothing if it is loaded already. Otherwise it restarts Signal, once no call is running.
+    subprocess.run(["launchctl", "bootstrap", f"gui/{os.getuid()}", str(SIGNAL_AGENT)], capture_output=True)
     print(f"It starts at every login. To start it now, open {APP}\n"
-          "Turn off Signal's own setting to open at login, or it may start without the option it needs.\n"
-          f"Its log is {LOG}")
+          "Turn off Signal's own setting to open at login, or it starts twice.\n"
+          f"Its log is {LOG}, and {SIGNAL_LOG} for Signal")
     return True
 
 

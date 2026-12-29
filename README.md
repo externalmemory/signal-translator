@@ -2,7 +2,8 @@
 
 A local English–Russian interpreter for Signal calls. A Mac joins the call with its own Signal
 account, waits for each pause, and speaks the translation back into the call. Speech recognition,
-translation and speech all run on the Mac itself, with internet access blocked for the translator.
+translation and speech all run on the Mac itself, with internet access blocked for the translator. It
+also [translates chat messages](#chat-messages).
 
 It works in one-to-one and small group calls, and speech usually starts 1 to 2 seconds after the
 speaker stops. Calls longer than about 8 minutes and groups larger than three are untested.
@@ -30,6 +31,7 @@ people that a computer is translating.
 | Option of `live` | Use |
 |---|---|
 | `--no-captions` | Do not show the translation in Signal's video. See [Captions](#captions) |
+| `--no-chat` | Do not translate [chat messages](#chat-messages) |
 | `--answer` | Answer every call that Signal lets ring. Without it, answer by hand |
 | `--show-text` | Show the conversation on screen. It is never saved |
 | `--pause 1.0` | Wait longer before translating, if it cuts people off. The default is 0.7 s |
@@ -39,7 +41,7 @@ people that a computer is translating.
 
 - **Mute:** press Control-Option-Command-M in any app. Muted, it neither speaks nor translates.
 - **Menu bar item:** shows whether it is listening, translating, speaking or muted. It can also mute
-  or stop the translator, and turn captions on or off.
+  or stop the translator, and turn captions or chat on or off.
 - **Names and terms:** `.venv/bin/signal-translator glossary` opens a list of terms to translate one
   way, such as `Kowalski | Kovalsky = Ковальский`. Edits apply from the next sentence.
 - **Unclear speech:** if someone spoke but the words could not be made out, it asks them to repeat, in
@@ -64,6 +66,22 @@ If captions fail, the log says why and the voice carries on.
 Tested in real one-to-one calls, except for the muted symbol. Group calls, where the picture is
 smaller, are untested.
 
+### Chat messages
+
+Once it [starts at login](#6-start-at-login), the translator also replies to each new Russian or English
+text message with its translation, quoting the original. It does so in every one-to-one chat and group that
+its account has accepted. In a group, it answers every message, so tell the members.
+
+It leaves alone emoji, links or numbers by themselves, view-once messages, messages of over 1500 characters,
+more than 20 messages a minute in one chat, and messages from before the chat was accepted. It does not follow later edits. During a call, messages wait
+until the call ends. Messages that are over 10 minutes old when the translator starts are not translated.
+Very short slang is sometimes translated wrongly. The glossary applies.
+
+A program of its own starts Signal and stays connected to it: if you quit that program, Signal quits too.
+If you quit Signal and open it again, Signal restarts once after about 10 seconds. A Signal update can break
+chat translation, because it uses Signal's internal functions of version 8.39.3. Calls then still work.
+Two messages were translated in a real one-to-one chat. Groups and disappearing messages are untested.
+
 ### Who can call
 
 `--answer` answers every call that rings. According to its code, Signal does not ring for people or
@@ -82,6 +100,9 @@ helper finds Signal's buttons by their names in version 8.39.3.
   checks this at start-up, and refuses to run otherwise. Signal itself still connects normally.
 - Conversations are never saved. Only timings and sound levels are printed, unless you use
   `--show-text`.
+- Chat translation gives a program on this Mac full control of the Signal account. It opens no network port,
+  and offers other programs of the same macOS user only two things: new messages, and replies to them. It
+  never saves or logs message text or names.
 - To notice a ringing call, the translator reads Signal's own log. It keeps nothing from it.
 - Captions are never saved. While they are on, any app on this Mac that may use the camera can read
   them from the virtual camera.
@@ -154,11 +175,10 @@ System Settings > Privacy & Security > Accessibility, then run the command again
     open "$HOME/Applications/Signal Translator.app"
 
 Allow microphone access when macOS asks. Turn off Signal's own setting to open at login: the login
-item starts Signal with an option that keeps its window up to date while hidden
-(`--disable-backgrounding-occluded-windows`). From then on, the translator and Signal start when you log
+item starts Signal in the way that answering and chat translation need. `login` restarts Signal once. From then on, the translator and Signal start when you log
 in, and calls are answered without a terminal. Stop it from the menu bar, and open **Signal
 Translator** to start it again. `login --off` turns this off. The log, with timings only, is
-`~/Library/Logs/signal-translator.log`. If you move this folder, repeat this step.
+`~/Library/Logs/signal-translator.log`, and `signal-translator-signal.log` beside it is about Signal. If you move this folder, repeat this step.
 
 To answer calls at any hour, the Mac must stay unlocked: in System Settings > Lock Screen, set the
 password requirement to **Never**. Anyone who can reach the Mac can then use it, so do this only if it
@@ -186,6 +206,8 @@ Optional. Without OBS, the translator works by voice only.
   OBS. Turning captions off and on in the menu bar tries again.
 - **Calls keep ringing:** the log says `WARNING` if the helper cannot see Signal. Run `answer-setup`
   while Signal is open: it says what is missing.
+- **Chat messages are not translated:** look for `WARNING` in both logs, and check that chat is on in the
+  menu bar. The chat must be accepted in Signal.
 - **Sound problems in a call:** `clips`, `play clips/en.wav`, `record` and `loopcheck clips/en.wav`
   test each direction without translating. Get everyone's agreement before you use `record`, and
   delete `recordings/` afterwards.
