@@ -48,7 +48,8 @@ With [OBS set up](#7-captions), Signal's video shows what the translator is doin
 it the words of each translation as they are spoken. Volume lights turn green while anyone speaks,
 the translator included. A spinner means that it is translating, "+2" that two more sentences are
 waiting, and a crossed-out microphone that it is muted.
- The Mac answers without video, then turns Signal's camera on by itself, so callers see video
+
+The Mac answers without video, then turns Signal's camera on by itself, so callers see video
 even in a voice call. If you turn the camera off in Signal, it stays off for that call.
 
 The camera is turned on only while OBS's virtual camera is the only one connected, so that it can
