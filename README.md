@@ -46,7 +46,7 @@ people that a computer is translating.
   way, such as `Kowalski | Kovalsky = Ковальский`. Edits apply from the next sentence.
 - **Unclear speech:** if someone spoke but the words could not be made out, it asks them to repeat, in
   both languages. It errs on the side of not asking, so some misheard sentences are still translated.
-  Tested only in a simulated call.
+  It has come up once in a real call.
 - **Failures:** the translator restarts by itself. What is said meanwhile, about 10 seconds, is lost.
 
 ### Captions
@@ -80,7 +80,8 @@ Very short slang is sometimes translated wrongly. The glossary applies.
 A program of its own starts Signal and stays connected to it: if you quit that program, Signal quits too.
 If you quit Signal and open it again, Signal restarts once after about 10 seconds. A Signal update can break
 chat translation, because it uses Signal's internal functions of version 8.39.3. Calls then still work.
-Two messages were translated in a real one-to-one chat. Groups and disappearing messages are untested.
+Tested with a few real messages, one of them sent during a call. Groups and disappearing messages are
+untested.
 
 ### Who can call
 
