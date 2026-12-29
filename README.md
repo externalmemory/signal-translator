@@ -7,6 +7,10 @@ translation and speech all run on the Mac itself, with internet access blocked f
 It works in one-to-one and small group calls, and speech usually starts 1 to 2 seconds after the
 speaker stops. Calls longer than about 8 minutes and groups larger than three are untested.
 
+![What callers see in Signal's video: a parrot with green volume lights while someone speaks, a spinner while it translates, then the translation word by word in Russian or English, with a badge when another sentence is waiting](docs/screenshot.png)
+
+*What callers see in Signal's video, drawn by the program itself. The sentences are made up.*
+
 ## Quick start
 
 Once the Mac is [set up](#setup), run this from the repository folder:
