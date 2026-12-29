@@ -39,8 +39,10 @@ its side-by-side layout. The request to repeat has not come up in a real call ye
 - Signal opens its page to the answering helper only after 2 s without another request. Asking on
   every look, as it first did, put that off forever and left it blind after a restart.
 - Calls are not answered while the Mac is locked, even with Signal started with
-  `--disable-backgrounding-occluded-windows`. With that option they are with the display off and the
-  window covered. Not tried without it.
+  `--disable-backgrounding-occluded-windows`. With that option they are with the window covered.
+- With the display asleep and no lock, a call rang for 22 s on 2026-12-29 and was not answered. One earlier
+  call with the display off was, for unknown reasons. So `answer.Bell` watches Signal's `app.log` for a
+  ringing call and wakes the display with `caffeinate -u`. The log lines it looks for are from Signal 8.39.3.
 - `live --answer` must start the helper before going offline: a sandboxed program cannot pass
   arguments to an app it opens.
 - The copy that runs at login is in `~/Library/Application Support/signal-translator/app`. To update

@@ -473,14 +473,17 @@ class Live:
                 self.state.ready.touch()
                 if self.state.muted.exists():
                     self.mute(True)
+            bell = answer.Bell() if helper else None
             told = False
             print("Ready. Translating until you press Ctrl-C.", flush=True)
             try:
                 while not self.stop.is_set():
                     time.sleep(0.1)
                     self.report()
-                    for line in helper.lines() if helper else ():
-                        print(line)
+                    if helper:
+                        lines = helper.lines()
+                        for line in lines + bell.look("Answered a call." in lines):
+                            print(line, flush=True)
                     for choice in self.panel.chosen() if self.panel else ():
                         if choice == "mute":
                             self.mute(not self.muted)

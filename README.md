@@ -70,8 +70,9 @@ smaller, are untested.
 groups that the account has not accepted. So accept message requests only from people who may use
 the translator. Accepting a group lets every member ring it.
 
-Keep Signal's window open; it can be behind others, and
-the display can be off. **While the Mac is locked, calls ring but are not answered.** A closed or
+Keep Signal's window open; it can be behind others. The display can sleep: Signal's window cannot be used
+then, so the translator watches Signal's log for a ringing call and wakes the display to answer it. This
+is new, and untested in a real call. **While the Mac is locked, calls ring but are not answered.** A closed or
 minimised window is untested. A Signal update can break answering, because the
 helper finds Signal's buttons by their names in version 8.39.3.
 
@@ -81,6 +82,7 @@ helper finds Signal's buttons by their names in version 8.39.3.
   checks this at start-up, and refuses to run otherwise. Signal itself still connects normally.
 - Conversations are never saved. Only timings and sound levels are printed, unless you use
   `--show-text`.
+- To notice a ringing call, the translator reads Signal's own log. It keeps nothing from it.
 - Captions are never saved. While they are on, any app on this Mac that may use the camera can read
   them from the virtual camera.
 - The glossary stays in `~/Library/Application Support/signal-translator/`, outside this repository.
