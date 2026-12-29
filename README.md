@@ -50,6 +50,9 @@ The camera is turned on only while OBS's virtual camera is the only one connecte
 never show the room. Unplug any webcam. If you answer by hand, turn the camera on by hand too.
 If captions fail, the log says why and the voice carries on.
 
+Tested in a real one-to-one call. Live captions in a group call, where the picture is smaller, are
+untested.
+
 ### Who can call
 
 `--answer` answers every call that rings. According to its code, Signal does not ring for people or

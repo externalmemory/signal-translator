@@ -2,7 +2,8 @@
 
 A local English–Russian interpreter for Signal calls. The owner called it code complete on
 2026-12-27. `README.md` covers set-up and use. The plan and test results of each phase were removed
-after commit db13335, and are in the git history.
+after commit db13335, and are in the git history. Captions were added on 2026-12-29, and
+worked in a real one-to-one call that day.
 
 ## Rules
 
