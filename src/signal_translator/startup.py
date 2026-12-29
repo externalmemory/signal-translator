@@ -16,6 +16,11 @@ IDENTIFIER = "local.signal-translator"
 # Starts Signal, and holds the channel for chat messages. See `host.py`.
 SIGNAL_AGENT = AGENT.with_name("local.signal-translator.signal.plist")
 SIGNAL_LOG = LOG.with_name("signal-translator-signal.log")
+# The app opens Signal if it is closed, and then Signal has no channel. So at login, `host.py` goes first.
+START = (
+    "i=0; while [ $i -lt 30 ] && ! /usr/bin/pgrep -x Signal >/dev/null; do /bin/sleep 1; i=$((i+1)); done; "
+    '/bin/sleep 2; exec /usr/bin/open -g "$0"'
+)
 
 
 def build(program: Path) -> bool:
@@ -52,7 +57,7 @@ def login(args) -> bool:
         subprocess.run(["tccutil", "reset", "Microphone", IDENTIFIER], capture_output=True)
     AGENT.parent.mkdir(parents=True, exist_ok=True)
     AGENT.write_bytes(plistlib.dumps({
-        "Label": IDENTIFIER, "RunAtLoad": True, "ProgramArguments": ["/usr/bin/open", "-g", str(APP)],
+        "Label": IDENTIFIER, "RunAtLoad": True, "ProgramArguments": ["/bin/sh", "-c", START, str(APP)],
     }))
     SIGNAL_AGENT.write_bytes(plistlib.dumps({
         "Label": SIGNAL_AGENT.stem, "RunAtLoad": True, "ProgramArguments": [str(program), "signal"],

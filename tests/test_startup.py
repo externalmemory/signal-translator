@@ -15,6 +15,7 @@ def test_login_is_set_up_once_and_can_be_turned_off(tmp_path, monkeypatch):
     assert startup.build(tmp_path / "moved")
     startup.login(SimpleNamespace(off=False))
     agent = plistlib.loads(startup.AGENT.read_bytes())
+    assert "pgrep -x Signal" in agent["ProgramArguments"][2]
     host = plistlib.loads(startup.SIGNAL_AGENT.read_bytes())
     assert host["Label"] == "test.signal" and host["ProgramArguments"][-1] == "signal"
     assert agent["RunAtLoad"] and agent["ProgramArguments"][-1] == str(startup.APP)
