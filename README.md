@@ -40,6 +40,7 @@ people that a computer is translating.
   way, such as `Kowalski | Kovalsky = Ковальский`. Edits apply from the next sentence.
 - **Unclear speech:** if someone spoke but the words could not be made out, it asks them to repeat, in
   both languages. It errs on the side of not asking, so some misheard sentences are still translated.
+  Tested only in a simulated call.
 - **Failures:** the translator restarts by itself. What is said meanwhile, about 10 seconds, is lost.
 
 ### Captions
@@ -56,8 +57,8 @@ The camera is turned on only while OBS's virtual camera is the only one connecte
 never show the room. Unplug any webcam. If you answer by hand, turn the camera on by hand too.
 If captions fail, the log says why and the voice carries on.
 
-The words were tested in a real one-to-one call, the parrot and symbols only in a simulated one. Group
-calls, where the picture is smaller, are untested.
+Tested in real one-to-one calls, except for the muted symbol. Group calls, where the picture is
+smaller, are untested.
 
 ### Who can call
 
