@@ -6,9 +6,11 @@ import plistlib
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 SOURCE = Path(__file__).with_name("startup.swift")
+PICTURE = Path(__file__).with_name("avatar.jpg")  # macOS rounds the corners.
 APP = Path("~/Applications/Signal Translator.app").expanduser()
 AGENT = Path("~/Library/LaunchAgents/local.signal-translator.plist").expanduser()
 LOG = Path("~/Library/Logs/signal-translator.log").expanduser()
@@ -23,6 +25,18 @@ START = (
 )
 
 
+def draw_icon(icon: Path) -> None:
+    with tempfile.TemporaryDirectory(suffix=".iconset") as folder:
+        for points in (16, 32, 128, 256, 512):
+            for size, name in ((points, ""), (2 * points, "@2x")):
+                subprocess.run(
+                    ["sips", "-s", "format", "png", "-z", str(size), str(size), str(PICTURE),
+                     "--out", f"{folder}/icon_{points}x{points}{name}.png"],
+                    check=True, capture_output=True,
+                )
+        subprocess.run(["iconutil", "-c", "icns", folder, "-o", str(icon)], check=True, capture_output=True)
+
+
 def build(program: Path) -> bool:
     """Builds the app if anything in it changed. macOS then asks for the microphone again."""
     info = {
@@ -30,6 +44,7 @@ def build(program: Path) -> bool:
         "CFBundleExecutable": "start", "CFBundlePackageType": "APPL", "CFBundleVersion": "1",
         "LSUIElement": True, "TranslatorProgram": str(program), "TranslatorLog": str(LOG),
         "TranslatorSource": hashlib.sha256(SOURCE.read_bytes()).hexdigest(),
+        "CFBundleIconFile": "icon", "TranslatorPicture": hashlib.sha256(PICTURE.read_bytes()).hexdigest(),
         "NSMicrophoneUsageDescription": "To hear the call through BlackHole, and translate it.",
     }
     path = APP / "Contents/Info.plist"
@@ -39,6 +54,9 @@ def build(program: Path) -> bool:
     start = APP / "Contents/MacOS/start"
     start.parent.mkdir(parents=True)
     subprocess.run(["swiftc", "-O", str(SOURCE), "-o", str(start)], check=True)
+    icon = APP / "Contents/Resources/icon.icns"
+    icon.parent.mkdir()
+    draw_icon(icon)
     path.write_bytes(plistlib.dumps(info))
     subprocess.run(["codesign", "--force", "--sign", "-", str(APP)], check=True, capture_output=True)
     return True
