@@ -35,7 +35,7 @@ people that a computer is translating.
 | `--answer` | Answer every call that Signal lets ring. Without it, answer by hand |
 | `--show-text` | Show the conversation on screen. It is never saved |
 | `--pause 1.0` | Wait longer before translating, if it cuts people off. The default is 0.7 s |
-| `--speed 1` | How fast it speaks: 1.25 by default, 1 is the voice's own pace |
+| `--speed 1.25` | How fast it speaks, from 0.8 to 1.6: 1 by default, the voice's own pace |
 | `--expression 0.3` | How lively it sounds: 0.5 (calm) by default, 0.3 is flat, 1 is the original |
 | `--voice` | `aiden` by default, for both languages. `live --help` lists the others |
 

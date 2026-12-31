@@ -616,7 +616,7 @@ def add_command(commands) -> None:
         help="share of the voice's rise and fall to keep, from 0 to 1 (0.5 is calm, 0.3 is flat)",
     )
     parser.add_argument(
-        "--speed", type=calm.pace, default=1.25, help="how fast it speaks, from 0.8 to 1.6 (1 is the voice's own pace)"
+        "--speed", type=calm.pace, default=1.0, help="how fast it speaks, from 0.8 to 1.6 (1 is the voice's own pace)"
     )
     parser.add_argument(
         "--answer", action="store_true", help="answer every call that Signal lets ring"
