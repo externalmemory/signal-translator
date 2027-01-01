@@ -66,6 +66,9 @@ The login item now lets `host.py` go first.
   `live`, and is. Neither may log message text or chat names.
 - `getAccepted()` is true for an empty chat, so `host.js` passes `ignoreEmptyConvo`. Without it, a stranger's
   first message would get a reply.
+- `memory.py` checks for room before loading. macOS counts a llama.cpp model file in use as free cache, and it is
+  wired only while the model works, so the check adds the sizes of those files. Too little memory once showed up only as
+  a PortAudio error, because macOS could not lock the sound buffers.
 - Signal is started with its own responsibility (`responsibility_spawnattrs_setdisclaim`), so that macOS
   checks Signal's microphone and camera access, not Python's.
 - The limits for asking to repeat (`SORRY_...` in `live.py`) were set on synthetic voices and noise. The log

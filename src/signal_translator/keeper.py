@@ -15,6 +15,7 @@ import time
 from collections import deque
 from pathlib import Path
 
+from . import memory
 from .answer import HOME
 
 FOLDER = "SIGNAL_TRANSLATOR_STATE"  # Shared by both processes. Its name marks the second one.
@@ -84,6 +85,9 @@ def only_one(path: Path):
 def run() -> bool:
     """Runs this same command in a second process, until it is told to stop."""
     lock = only_one(HOME / "running.lock")
+    if not memory.go_ahead():
+        lock.close()
+        return False
     folder = Path(tempfile.mkdtemp(prefix="signal-translator-"))
     state, stopping = State(folder), threading.Event()
     process: subprocess.Popen | None = None

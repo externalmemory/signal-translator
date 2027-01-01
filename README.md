@@ -207,6 +207,10 @@ Optional. Without OBS, the translator works by voice only.
   OBS. Turning captions off and on in the menu bar tries again.
 - **Calls keep ringing:** the log says `WARNING` if the helper cannot see Signal. Run `answer-setup`
   while Signal is open: it says what is missing.
+- **It says there is not enough memory:** another program, such as LM Studio, has a large model loaded.
+  Unload it, and open the translator again. LM Studio's own figure leaves out the model file, so the model
+  takes more than it shows. Without an answer, the message goes away after two minutes and the translator
+  does not start.
 - **Chat messages are not translated:** look for `WARNING` in both logs, and check that chat is on in the
   menu bar. The chat must be accepted in Signal.
 - **Sound problems in a call:** `clips`, `play clips/en.wav`, `record` and `loopcheck clips/en.wav`
